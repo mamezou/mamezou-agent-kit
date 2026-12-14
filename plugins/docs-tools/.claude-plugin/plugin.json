@@ -1,6 +1,6 @@
 {
   "name": "docs-tools",
-  "version": "0.1.26",
+  "version": "0.1.27",
   "description": "日本語の文書作業を分担するエージェントと Skill。レビュー、リポジトリ調査、長い資料の構成の骨子と点検、送付文面(Teams・Slack・メール)の作成と送付前チェック、作業ログ、前のセッションの会話の記録の検索、外部 CLI へのクロスレビュー依頼",
   "author": {
     "name": "mamezou"
