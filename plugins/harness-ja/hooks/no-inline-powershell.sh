@@ -12,7 +12,7 @@
 #
 # 貼り付けて実行する形の検査 (noInlinePowershell.pasteRun。既定は無効):
 #   ファイルを置けない環境 (AVD 等) で、スクリプトの中身を PowerShell の画面に貼り付けて
-#   実行する運用の機械的強制。cwdMatch によらず行う。
+#   実行する運用の機械的強制。cwdMatch が設定されているときは、一致するディレクトリでだけ行う。
 #   - 応答の本文: 「-ExecutionPolicy <値> -File」を書いていたら止める。行頭が「>」の引用行と、
 #     バッククォートで囲んだ箇所 (変更前の文の引用など) は見ない
 #   - リポジトリの中で HEAD から変わったファイルと、追跡していないファイルのうち、
@@ -29,7 +29,7 @@
 # 設定 (.claude/harness.json):
 #   noInlinePowershell.enabled              true で有効化 (既定は無効)
 #   noInlinePowershell.cwdMatch             指定すると、cwd がそのディレクトリ名をパス区切り単位で
-#                                           含むときだけインライン提示を検査する (空なら常に検査)
+#                                           含むときだけ検査する (空なら常に検査)
 #   noInlinePowershell.scriptDirHint        ファイル化先の案内 (既定 scripts/*.ps1)
 #   noInlinePowershell.pasteRun.enabled     true で貼り付けて実行する形の検査を有効化 (既定は無効)
 #   noInlinePowershell.pasteRun.scriptGlobs 検査する .ps1 (リポジトリ直下からの bash のパターン)
@@ -51,6 +51,16 @@ script_dir_hint=$(cfg '.noInlinePowershell.scriptDirHint' 'scripts/*.ps1')
 transcript=$(printf '%s' "$input" | jq -r '.transcript_path // empty')
 hook_cwd=$(printf '%s' "$input" | jq -r '.cwd // empty')
 stop_hook_active=$(printf '%s' "$input" | jq -r '.stop_hook_active // false')
+
+# cwdMatch が設定されていれば、cwd がパス区切り単位で一致するときだけ検査する。
+# pasteRun とインライン提示の両方に適用するため、どちらの検査より先に判定する。
+cwd_match=$(cfg '.noInlinePowershell.cwdMatch' '')
+if [[ -n "$cwd_match" ]]; then
+  cwd_norm=$(printf '%s' "$hook_cwd" | sed -E 's#/+#/#g; s#/$##')
+  if [[ "$cwd_norm" != */"$cwd_match" && "$cwd_norm" != */"$cwd_match"/* ]]; then
+    exit 0
+  fi
+fi
 
 # 最後の assistant message の text を結合して取得
 last_text=""
@@ -170,14 +180,6 @@ if cfg_enabled_optin '.noInlinePowershell.pasteRun'; then
 fi
 
 # B) インライン提示の検査
-# B-0) cwdMatch が設定されていれば、cwd がパス区切り単位で一致するときだけ検査する
-cwd_match=$(cfg '.noInlinePowershell.cwdMatch' '')
-if [[ -n "$cwd_match" ]]; then
-  cwd_norm=$(printf '%s' "$hook_cwd" | sed -E 's#/+#/#g; s#/$##')
-  if [[ "$cwd_norm" != */"$cwd_match" && "$cwd_norm" != */"$cwd_match"/* ]]; then
-    exit 0
-  fi
-fi
 
 if [[ -z "$transcript" || ! -f "$transcript" || -z "$last_text" ]]; then
   exit 0

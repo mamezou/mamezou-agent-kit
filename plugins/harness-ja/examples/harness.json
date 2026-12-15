@@ -1,22 +1,6 @@
 {
   "version": 1,
   "principal": "依頼者",
-  "responseQuality": {
-    "enabled": true,
-    "patterns": [3, 4, 8, 19],
-    "logPath": ".claude/harness-detections.log",
-    "uiTerms": [],
-    "fluffTerms": [],
-    "bannedLeads": [],
-    "regenLimitPerInput": 3,
-    "turnRequirements": [
-      {
-        "responseMatch": "\\|[[:space:]]*番号[[:space:]]*\\|[[:space:]]*お聞きしたいこと",
-        "inputMatch": "report-format\\.md",
-        "hint": "確認点の表を書く応答は、report-format.md を開いてから返す"
-      }
-    ]
-  },
   "harnessChange": {
     "enabled": true,
     "token": "[harness-go]",
@@ -123,16 +107,5 @@
   },
   "projectHooksRelay": {
     "enabled": false
-  },
-  "decisionGate": {
-    "enabled": false,
-    "draftTools": "Gmail__(create_draft|update_draft)$",
-    "draftFields": ["to", "cc", "bcc", "subject", "body", "htmlBody"],
-    "choiceTools": "__close_decision$",
-    "model": "sonnet",
-    "timeoutSec": 60,
-    "maxMessages": 40,
-    "maxDraftChars": 30000,
-    "onJudgeError": "block"
   }
 }

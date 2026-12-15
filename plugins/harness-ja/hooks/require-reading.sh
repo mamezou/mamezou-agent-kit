@@ -6,7 +6,7 @@
 #
 # 発火条件 (ファイルの編集):
 #   - 編集対象のパスが requireReading.rules[] の target (bash の case パターン) に一致
-#     配列順に照合し、最初に一致した要素を使う
+#     一致するすべての要素を配列順に検査する。未読が 1 件でもあれば止める
 #   - cwd には依存しない (リポジトリルート起動のセッションでも発火する)
 #
 # 通過条件 (ファイルの編集):
@@ -177,40 +177,36 @@ fi
 target_file_path=$(normalize_path "$file_path")
 
 # 3) クリティカル判定 (target_file_path で cwd 非依存に判定)
-related_pattern=""
-target_name=""
-is_logs=0
-
+#    同じ target に複数の rule が一致することがあるため、最初の 1 件で止めず、
+#    一致する rule をすべて集める。必読資料は rule ごとに順に検査する。
+matching_rules=()
 while IFS= read -r rule; do
   [[ -z "$rule" ]] && continue
   pat=$(printf '%s' "$rule" | jq -r '.target // empty')
   [[ -z "$pat" ]] && continue
   case "$target_file_path" in
     $pat)
-      related_pattern=$(printf '%s' "$rule" | jq -r '.requiredReadPattern // empty')
-      target_name=$(printf '%s' "$rule" | jq -r '.hint // empty')
-      [[ "$(printf '%s' "$rule" | jq -r '.mode // empty')" == "logs" ]] && is_logs=1
-      break
+      matching_rules+=("$rule")
       ;;
   esac
 done < <(cfg_list '.requireReading.rules[]? | @json')
 
-if [[ -z "$related_pattern" ]]; then
+if [[ "${#matching_rules[@]}" -eq 0 ]]; then
   exit 0
 fi
-[[ -n "$target_name" ]] || target_name="対象資料"
 
 # 4) transcript 取得
 transcript=$(printf '%s' "$input" | jq -r '.transcript_path // empty')
 if [[ -z "$transcript" || ! -f "$transcript" ]]; then
+  first_name=$(printf '%s' "${matching_rules[0]}" | jq -r '.hint // "対象資料"')
   if [[ "$(cfg '.requireReading.onMissingTranscript' 'block')" == "warn" ]]; then
-    printf '[必読資料の未読: 警告] transcript が取得できない環境のため、%s の事前読み取り確認をスキップして通しました。\n' "$target_name" >&2
+    printf '[必読資料の未読: 警告] transcript が取得できない環境のため、%s の事前読み取り確認をスキップして通しました。\n' "$first_name" >&2
     exit 0
   fi
   cat >&2 <<MSG
 [必読資料の未読]
 transcript が取得できないため、直近の資料参照を確認できません。
-新規セッションでは、最初に対象資料 (${target_name}) を Read してから編集してください。
+新規セッションでは、最初に対象資料 (${first_name}) を Read してから編集してください。
 MSG
   exit 2
 fi
@@ -228,25 +224,30 @@ read_files=$(tail -200 "$(harness_read_transcript "$input")" \
       | select(.type=="tool_use" and .name=="Read")
       | .input.file_path // .input.path // empty' 2>/dev/null || true)
 
-# 7) logs 特例 (既存編集 vs 新規作成で分岐)
-if [[ "$is_logs" -eq 1 ]]; then
-  if [[ -f "$target_file_path" ]]; then
-    # 既存ファイル編集: 対象ファイル自身の Read が必要 (絶対パスの一致で判定する。
-    # ファイル名だけの一致では、同名の別ファイルを読んだだけで通ってしまう)
-    self_read=""
-    while IFS= read -r read_path; do
-      [[ -z "$read_path" ]] && continue
-      if [[ "$(normalize_path "$read_path")" == "$target_file_path" ]]; then
-        self_read="$read_path"
-        break
-      fi
-    done <<< "$read_files"
+# 7) 一致した rule を順に検査する。未読が 1 件でもあれば止める
+for rule in "${matching_rules[@]}"; do
+  related_pattern=$(printf '%s' "$rule" | jq -r '.requiredReadPattern // empty')
+  [[ -n "$related_pattern" ]] || continue
+  target_name=$(printf '%s' "$rule" | jq -r '.hint // empty')
+  [[ -n "$target_name" ]] || target_name="対象資料"
+  is_logs=0
+  [[ "$(printf '%s' "$rule" | jq -r '.mode // empty')" == "logs" ]] && is_logs=1
 
-    if [[ -n "$self_read" ]]; then
-      exit 0
-    fi
+  if [[ "$is_logs" -eq 1 ]]; then
+    if [[ -f "$target_file_path" ]]; then
+      # 既存ファイル編集: 対象ファイル自身の Read が必要 (絶対パスの一致で判定する。
+      # ファイル名だけの一致では、同名の別ファイルを読んだだけで通ってしまう)
+      self_read=""
+      while IFS= read -r read_path; do
+        [[ -z "$read_path" ]] && continue
+        if [[ "$(normalize_path "$read_path")" == "$target_file_path" ]]; then
+          self_read="$read_path"
+          break
+        fi
+      done <<< "$read_files"
 
-    cat >&2 <<MSG
+      if [[ -z "$self_read" ]]; then
+        cat >&2 <<MSG
 [必読資料の未読]
 既存ログファイル ${file_path} を編集しようとしていますが、
 このファイル自身を直近で Read していません。
@@ -254,15 +255,13 @@ if [[ "$is_logs" -eq 1 ]]; then
 追記前にファイル内容を確認してください。
 緊急時のみ [hook-bypass: resource-reading] だけの行で回避できます。
 MSG
-    exit 2
-  else
-    # 新規作成: 同じ資料群の任意の Read で OK
-    logs_dir_read=$(printf '%s\n' "$read_files" | grep -E -- "$related_pattern" || true)
-    if [[ -n "$logs_dir_read" ]]; then
-      exit 0
-    fi
-
-    cat >&2 <<MSG
+        exit 2
+      fi
+    else
+      # 新規作成: 同じ資料群の任意の Read で OK
+      logs_dir_read=$(printf '%s\n' "$read_files" | grep -E -- "$related_pattern" || true)
+      if [[ -z "$logs_dir_read" ]]; then
+        cat >&2 <<MSG
 [必読資料の未読]
 新規ログファイル ${file_path} を作成しようとしていますが、
 直近で ${target_name} 配下の既存ログを Read していません。
@@ -270,16 +269,14 @@ MSG
 前回までの作業記録を確認してから新規ログを作成してください。
 緊急時のみ [hook-bypass: resource-reading] だけの行で回避できます。
 MSG
-    exit 2
-  fi
-else
-  # 8) 通常: 関連資料の Read チェック
-  related_read=$(printf '%s\n' "$read_files" | grep -E -- "$related_pattern" || true)
-  if [[ -n "$related_read" ]]; then
-    exit 0
-  fi
-
-  cat >&2 <<MSG
+        exit 2
+      fi
+    fi
+  else
+    # 通常: 関連資料の Read チェック
+    related_read=$(printf '%s\n' "$read_files" | grep -E -- "$related_pattern" || true)
+    if [[ -z "$related_read" ]]; then
+      cat >&2 <<MSG
 [必読資料の未読]
 ${file_path} を編集しようとしていますが、
 直近で ${target_name} 配下の資料を Read していません。
@@ -291,5 +288,9 @@ ${file_path} を編集しようとしていますが、
 対象資料を Read してから再度編集を試みてください。
 緊急時のみ [hook-bypass: resource-reading] だけの行で回避できます。
 MSG
-  exit 2
-fi
+      exit 2
+    fi
+  fi
+done
+
+exit 0

@@ -1,5 +1,5 @@
 {
-  "description": "harness-ja: 応答の文体検査 (Stop)、クラウド変更コマンドの停止と設定・規則ファイルの保護、送付文面のファイルを Bash で書き換える操作の停止 (PreToolUse Bash。任意)、送付文面の事前検査・必読資料の先読みの強制・設定・規則ファイルの保護 (PreToolUse Write|Edit|MultiEdit)、外部へ書き込むツールの前の読み取りの強制と、メールやチャットの下書きの本文の事前検査、人に届く送信のツールの停止、依頼者への報告の投稿の検査、依頼者が中身を決めていない下書きと選択の停止 (PreToolUse mcp__.*。任意)、ツールの結果の検査 (PostToolUse mcp__.*)、クラウドのセッションでのプロジェクトの hook の中継 (PreToolUse・PostToolUse・UserPromptSubmit・Stop。任意)",
+  "description": "harness-ja: クラウド変更コマンドの停止と設定・規則ファイルの保護、送付文面のファイルを Bash で書き換える操作の停止 (PreToolUse Bash。任意)、送付文面の事前検査・必読資料の先読みの強制・設定・規則ファイルの保護 (PreToolUse Write|Edit|MultiEdit)、MCP ツールの事前読み取りの強制と下書き本文の事前検査、人に届く送信のツールの停止 (PreToolUse mcp__.*。任意)、ツールの結果の検査 (PostToolUse mcp__.*)、インライン PowerShell の検査 (Stop。任意)、プロジェクトの hook の中継 (PreToolUse・PostToolUse・UserPromptSubmit・Stop。任意)",
   "hooks": {
     "PreToolUse": [
       {
@@ -50,20 +50,6 @@
           {
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/send-gate.sh\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/report-check.sh\""
-          },
-          {
-            "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/report-judge.py\"",
-            "timeout": 60
-          },
-          {
-            "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/decision-gate.py\"",
-            "timeout": 90
           }
         ]
       },
@@ -103,10 +89,6 @@
           {
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/no-inline-powershell.sh\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/response-quality.sh\""
           },
           {
             "type": "command",

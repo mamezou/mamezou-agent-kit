@@ -1,12 +1,12 @@
 {
   "name": "harness-ja",
-  "version": "0.10.3",
-  "description": "クラウド変更コマンドの停止と、設定・規則ファイルの保護を中心に、日本語の応答の文体検査を任意で加える Claude Code プラグイン。送付文面の事前検査(ファイルに加えて、メールやチャットの下書きを渡す MCP ツールの本文。話し言葉の語・本文の日付・Bash での書き換えの検査は任意)、必読資料の先読みの強制、ツールの結果の検査、人に届く送信のツールの停止(プロジェクトごとに止める・許すを選ぶ)、依頼者が中身を決めていない下書きの停止(任意)も hook で行う。案件固有の値は利用側の .claude/harness.json で指定する。",
+  "version": "0.11.0",
+  "description": "クラウド変更・外部送信・設定変更を止める物理安全 hook と、正式資料向けの語彙・日付検査エンジン。必読資料の先読み強制、ツール結果の検査、プロジェクト hook の中継を含む。案件固有の値は利用側の .claude/harness.json で指定する。",
   "author": {
     "name": "mamezou"
   },
   "homepage": "https://github.com/mamezou/mamezou-claude-plugins",
   "repository": "https://github.com/mamezou/mamezou-claude-plugins",
   "license": "MIT",
-  "keywords": ["hooks", "japanese", "writing-style", "guardrails", "sre"]
+  "keywords": ["hooks", "japanese", "guardrails", "sre"]
 }

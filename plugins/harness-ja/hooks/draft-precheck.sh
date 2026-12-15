@@ -31,8 +31,8 @@
 #   externalAi       外部 AI ツール名の言及
 #   longIdentifiers  長い識別子のフル表記の繰り返し
 # 次の 2 項目は、既定が false。draftPrecheck.checks.<名前> を true にしたプロジェクトでだけ動く:
-#   colloquialTerms  話し言葉・独自の言い換え・造語 (output-styles/concise-ja.md の「語の選び方」の表。hook が読む写しは
-#                    hooks/data/colloquial-terms.tsv)。「足した」→「追加した」のように、使う語を示す。
+#   colloquialTerms  話し言葉・独自の言い換え・造語 (正本は hooks/data/colloquial-terms.tsv（正式資料向けのオプトイン辞書）)。
+#                    「足した」→「追加した」のように、使う語を示す。
 #                    ファイルの文面にも、MCP ツールの本文にも、同じ表を当てる。
 #                    「」『』の中、コードブロック、バッククォートの中、URL は見ない
 #   dates            本文の確認日・作業経緯の日付 (2026-08-16 / 2026年8月 / 8月16日 / 8/16)。dates.targets[] か

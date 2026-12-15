@@ -1,13 +1,13 @@
 #!/bin/bash
 # harness-ja の hook 合成テスト。
-# 一時ディレクトリへ合成の会話履歴 JSONL / hook 入力 / 設定ファイルを作り、9 本の hook を
+# 一時ディレクトリへ合成の会話履歴 JSONL / hook 入力 / 設定ファイルを作り、8 本の hook を
 # 期待値つきで実行する。過去の記録で hook を流す skills/harness-review/replay.sh も、合成の
-# 記録で確かめる。末尾に PASS / FAIL 件数を出し、FAIL が 1 件でもあれば exit 1。
+# 記録で確かめる。project-hooks-relay.sh は tests/project-hooks-relay.test.sh で別に確かめる。
+# 末尾に PASS / FAIL 件数を出し、FAIL が 1 件でもあれば exit 1。
 #
 # 使い方: bash tests/run.sh   (リポジトリ内のどのディレクトリからでも実行できる)
 # 必要なコマンド:
 #   jq      必須 (hook 本体が使う)
-#   python3 任意 (検知ログの UTF-8 確認のみ。無ければその 1 件を SKIP)
 
 set -euo pipefail
 
@@ -21,7 +21,7 @@ if ! command -v jq >/dev/null 2>&1; then
   exit 1
 fi
 for f in cloud-change-check.sh draft-bash-write-check.sh draft-precheck.sh harness-change-check.sh no-inline-powershell.sh \
-         require-reading.sh response-quality.sh send-gate.sh tool-result-check.sh; do
+         require-reading.sh send-gate.sh tool-result-check.sh; do
   if [[ ! -f "$H/$f" ]]; then
     echo "hook が見つかりません: $H/$f" >&2
     exit 1
@@ -49,20 +49,18 @@ trap 'rm -rf "$W"' EXIT
 
 PROJ="$W/proj"
 NOCONF="$W/noconf"
-REGEN="$W/regen"
 CPD="$W/cpd"
 TR="$W/tr"
 IN="$W/in"
 ALT="$W/alt"
 mkdir -p "$PROJ/.claude" "$PROJ/docs/drafts" "$PROJ/docs/logs" "$PROJ/docs/runbooks" \
-         "$NOCONF" "$REGEN/.claude" "$CPD" "$TR" "$IN" "$ALT/docs/logs"
+         "$NOCONF" "$CPD" "$TR" "$IN" "$ALT/docs/logs"
 
 CFG="$PROJ/.claude/harness.json"
 NOCFG="$NOCONF/none.json"                       # 存在しないパス
 BROKEN="$W/broken.json"
 LOG="$PROJ/.claude/harness-detections.log"
 CPD_LOG="$CPD/.claude/harness-detections.log"
-REGEN_LOG="$REGEN/.claude/harness-detections.log"
 WORKLOG="$PROJ/docs/logs/work-log-YYYYMMDD.md"
 ALT_WORKLOG="$ALT/docs/logs/work-log-YYYYMMDD.md"
 RUNBOOK="$PROJ/docs/runbooks/rg.md"
@@ -70,19 +68,10 @@ RUNBOOK="$PROJ/docs/runbooks/rg.md"
 # ---------------------------------------------------------------------------
 # 設定ファイル
 # ---------------------------------------------------------------------------
-# responseQuality.patterns は書かない (既定の [3, 4, 8, 19] を検査するため)
 cat > "$CFG" <<'JSON'
 {
   "version": 1,
   "principal": "依頼者",
-  "responseQuality": {
-    "enabled": true,
-    "logPath": ".claude/harness-detections.log",
-    "uiTerms": [],
-    "fluffTerms": [],
-    "bannedLeads": [],
-    "regenLimitPerInput": 3
-  },
   "harnessChange": {
     "enabled": true,
     "token": "[harness-go]",
@@ -160,16 +149,11 @@ cat > "$CFG" <<'JSON'
 }
 JSON
 
-printf '{ "responseQuality": \n' > "$BROKEN"      # JSON として読めない設定
+printf '{ "harnessChange": \n' > "$BROKEN"      # JSON として読めない設定
 
-cp "$CFG" "$REGEN/.claude/harness.json"
-jq '.responseQuality.enabled=false'    "$CFG" > "$PROJ/.claude/harness-off.json"
 jq '.noInlinePowershell.enabled=false' "$CFG" > "$PROJ/.claude/harness-psoff.json"
 jq '.noInlinePowershell.cwdMatch="project-a"' "$CFG" > "$PROJ/.claude/harness-pscwd.json"
 jq '.harnessChange.enabled=false'      "$CFG" > "$PROJ/.claude/harness-hgoff.json"
-jq '.responseQuality.patterns=[5,18]'  "$CFG" > "$PROJ/.claude/harness-p518.json"
-jq '.responseQuality.patterns=[20]'    "$CFG" > "$PROJ/.claude/harness-p20.json"
-jq '.responseQuality.patterns=[21]'    "$CFG" > "$PROJ/.claude/harness-p21.json"
 jq '.draftPrecheck.checks={"internalPaths":false}' "$CFG" > "$PROJ/.claude/harness-dpoff.json"
 jq '.toolResultCheck.enabled=false'    "$CFG" > "$PROJ/.claude/harness-tcoff.json"
 jq '.requireReading.enabled=false'     "$CFG" > "$PROJ/.claude/harness-rroff.json"
@@ -181,21 +165,20 @@ jq '.requireReading.toolRules = [{"tool":"__create_draft$","hint":"書きかけ�
     | .toolResultCheck.rules = [{"tool":"__create_draft$","hint":"書きかけの規則"}] + .toolResultCheck.rules' \
   "$CFG" > "$PROJ/.claude/harness-tlskip.json"
 jq '.requireReading.toolRules[0].requiredTool="("' "$CFG" > "$PROJ/.claude/harness-tlbadre.json"
+jq '.requireReading.rules = [.requireReading.rules[0]] + [{"target":"*/proj/TODO.md","requiredReadPattern":"(^|/)proj/OPERATIONS\\.md$","hint":"OPERATIONS.md"}] + [.requireReading.rules[1]]' \
+  "$CFG" > "$PROJ/.claude/harness-rrmulti.json"
 RROFF="$PROJ/.claude/harness-rroff.json"
 TL2="$PROJ/.claude/harness-tl2.json"
 TLSKIP="$PROJ/.claude/harness-tlskip.json"
 TLBADRE="$PROJ/.claude/harness-tlbadre.json"
-P518="$PROJ/.claude/harness-p518.json"
-P20="$PROJ/.claude/harness-p20.json"
-P21="$PROJ/.claude/harness-p21.json"
+RRMULTI="$PROJ/.claude/harness-rrmulti.json"
 DPOFF="$PROJ/.claude/harness-dpoff.json"
-touch "$PROJ/TODO.md" "$RUNBOOK"
+touch "$PROJ/TODO.md" "$RUNBOOK" "$PROJ/OPERATIONS.md"
 
 # ---------------------------------------------------------------------------
 # 合成の会話履歴 (JSONL)
 # ---------------------------------------------------------------------------
 mk_user()    { jq -cn --arg t "$1" '{type:"user",message:{role:"user",content:$t}}'; }
-mk_user_id() { jq -cn --arg t "$1" --arg u "$2" '{type:"user",uuid:$u,message:{role:"user",content:$t}}'; }
 mk_asst()    { jq -cn --arg t "$1" '{type:"assistant",message:{role:"assistant",content:[{type:"text",text:$t}]}}'; }
 mk_read()    { jq -cn --arg p "$1" '{type:"assistant",message:{role:"assistant",content:[{type:"tool_use",name:"Read",input:{file_path:$p}}]}}'; }
 mk_write()   { jq -cn --arg p "$1" '{type:"assistant",message:{role:"assistant",content:[{type:"tool_use",name:"Write",input:{file_path:$p}}]}}'; }
@@ -212,67 +195,6 @@ mk_asst_spaced() {
   t=$(printf '%s' "$1" | jq -Rs .)
   printf '{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": %s}]}}\n' "$t"
 }
-
-# response-quality: 既定で有効な 4 パターン (3 / 4 / 8 / 19)
-{ mk_user "状況を教えて"; mk_asst "ひな形を作成し、報告しました。"; }              > "$TR/rq-p3.jsonl"
-{ mk_user "状況を教えて"; mk_asst "ひな形を作成しました。報告書は未着手です。"; } > "$TR/rq-p3ok.jsonl"
-{ mk_user "状況を教えて"; mk_asst "詳細は § 3 を参照。"; }                        > "$TR/rq-p4.jsonl"
-{ mk_user "状況を教えて"; mk_asst "詳細は 3 節を参照。"; }                        > "$TR/rq-p4ok.jsonl"
-{ mk_user "状況を教えて"; mk_asst "以後注意します。"; }                           > "$TR/rq-p8.jsonl"
-{ mk_user "状況を教えて"; mk_asst "検知を追加し、テストを実行した。"; }           > "$TR/rq-p8ok.jsonl"
-{ mk_user "この設計書、あってる?"; mk_asst "ご指摘の設計書はありません。TODO の1行に記載がありました。"; } \
-  > "$TR/rq-p19-doc.jsonl"
-{ mk_user "この設計書、あってる?"; mk_asst "ご指摘の設計書はありません。目次を開いて確かめました。"; } \
-  > "$TR/rq-p19-docok.jsonl"
-{ mk_user "認識はあってる?"; mk_asst "認識にズレがあります。"; }                        > "$TR/rq-p19-dis.jsonl"
-{ mk_user "認識はあってる?"; mk_asst "認識にズレがあります。出典は設計書の3章です。"; } > "$TR/rq-p19-disok.jsonl"
-
-# response-quality: パターン 5 (文末) と 18 (文頭・行頭) の境界
-{ mk_user "状況を教えて"; mk_asst "設定は効きます。"; }                                > "$TR/rq-p5.jsonl"
-{ mk_user "状況を教えて"; mk_asst "レプリカが落ちる条件を確認した。"; }                > "$TR/rq-p5ok.jsonl"
-{ mk_user "状況を教えて"; mk_asst "以下のように整理しました。"; }                      > "$TR/rq-p18.jsonl"
-{ mk_user "状況を教えて"; mk_asst "手順は次のとおり。作業は以下のように進めた記録がある。"; } \
-  > "$TR/rq-p18ok.jsonl"
-
-# response-quality: パターン 20 (確認点の番号の飛び・重なり)
-{ mk_user "状況を教えて"; mk_asst "$(printf '【確認点1】A を消すか\n可否をお願いいたします。\n\n【確認点3】B を直すか\n可否をお願いいたします。')"; } \
-  > "$TR/rq-p20-skip.jsonl"
-{ mk_user "状況を教えて"; mk_asst "$(printf '【確認点１】A を消すか\n\n【確認点１】B を直すか')"; } > "$TR/rq-p20-dup.jsonl"
-{ mk_user "状況を教えて"; mk_asst "$(printf '【確認点2】B を直すか')"; }                       > "$TR/rq-p20-start.jsonl"
-{ mk_user "状況を教えて"; mk_asst "$(printf '【確認点1】`TODO.md`の日付の修正\n\n【確認点２】「概要」のページを直すか\n\n【確認点3】C')"; } \
-  > "$TR/rq-p20ok.jsonl"
-{ mk_user "状況を教えて"; mk_asst "$(printf '【確認点1】A\n```\n【確認点3】例\n```\n【確認点2】B')"; } > "$TR/rq-p20-code.jsonl"
-{ mk_user "状況を教えて"; mk_asst "$(printf '> 【確認点2】前の応答の問い\n\n【確認点1】A')"; }      > "$TR/rq-p20-quote.jsonl"
-{ mk_user "状況を教えて"; mk_asst "$(printf '前の応答で「【確認点1】この文面で送ってよいか」と書いた。\n\n【確認点1】A')"; } \
-  > "$TR/rq-p20-kagi.jsonl"
-{ mk_user "状況を教えて"; mk_asst "$(printf -- '- Before:\n  ```\n  【確認点1】<論点>\n  ```\n- After:\n  ```\n  【確認点1】<問い>\n  ```\n\n【確認点1】A')"; } \
-  > "$TR/rq-p20-indent.jsonl"
-{ mk_user "状況を教えて"; mk_asst "$(printf '直し方は【確認点2】に書いた。\n\n【確認点1】A\n\n【確認点2】B\n\n【確認点1】の答えで、手順書の直し方が変わる。')"; } \
-  > "$TR/rq-p20-ref.jsonl"
-
-# response-quality: パターン 21 (確認点の数の宣言)
-{ mk_user "状況を教えて"; mk_asst "$(printf 'お聞きしたいことは1つです。\n\n【確認点1】A')"; }               > "$TR/rq-p21.jsonl"
-{ mk_user "状況を教えて"; mk_asst "$(printf '決めていただきたい点が２点あります。\n\n【確認点1】A\n\n【確認点2】B\n\n【確認点3】C')"; } \
-  > "$TR/rq-p21-zen.jsonl"
-{ mk_user "状況を教えて"; mk_asst "確認点は三つです。"; }                                               > "$TR/rq-p21-kanji.jsonl"
-{ mk_user "状況を教えて"; mk_asst "$(printf '1点だけ確認させてください。\n\n【確認点1】A')"; }           > "$TR/rq-p21-dake.jsonl"
-{ mk_user "状況を教えて"; mk_asst "$(printf '```\nお聞きしたいことは1つです\n```\n\n【確認点1】A')"; }  > "$TR/rq-p21-code.jsonl"
-{ mk_user "状況を教えて"; mk_asst "$(printf '> お聞きしたいことは1つです\n\n前の応答の宣言を消した。')"; } > "$TR/rq-p21-quote.jsonl"
-{ mk_user "状況を教えて"; mk_asst "前の応答で「お聞きしたいことは1つ」と書いた。確認点は1件ずつ番号を振る。確認したいことは1つ目が費用です。"; } \
-  > "$TR/rq-p21-other.jsonl"
-
-# response-quality: バイパスの文字列 (それだけの行 / 質問文の中)
-{ mk_user "$(printf '状況を教えて\n[hook-bypass: response-quality]')"; mk_asst "以後注意します。"; } \
-  > "$TR/rq-bypass.jsonl"
-
-# response-quality: 差し戻し回数の集計用 (uuid つき)
-{ mk_user_id "状況を教えて" "u-1"; mk_asst "以後注意します。"; } > "$TR/rq-uuid1.jsonl"
-
-# response-quality: 空白入り JSON の user 行を区切りとして認識できるか
-# 区切りより前の応答に検知語を置き、区切りより後ろの応答は検知語なしにする
-{ mk_asst "以後注意します。"
-  mk_user_spaced "状況を教えて" "u-sp"
-  mk_asst "アラート設定を更新した。件数は12件。"; } > "$TR/rq-spaced.jsonl"
 
 # harness-change-check 用 (ツール結果行を挟む)
 { mk_user "hook を直して"; mk_toolres; } > "$TR/hg-nogo.jsonl"
@@ -368,11 +290,12 @@ TL_OTHER='{"room_id":"R1","thread_id":"999.000"}'
 # no-inline-powershell 用 (6 行の powershell ブロック)
 ps_text=$(printf '確認スクリプトです。\n```powershell\n$a = 1\n$b = 2\n$c = 3\n$d = 4\n$e = 5\n$f = 6\n```\n')
 { mk_user "確認方法を教えて"; mk_asst "$ps_text"; } > "$TR/ps-block.jsonl"
+{ mk_user "確認方法を教えて"; mk_asst "確認しました。"; } > "$TR/ps-none.jsonl"
 { mk_user_spaced "確認方法を教えて" "u-ps"; mk_asst_spaced "$ps_text"; } > "$TR/ps-spaced.jsonl"
 
 # replay.sh 用 (セッション ID・時刻・cwd つきの記録。判定に行番号を使うため並びを変えない)
 #   1 依頼者の入力 / 2 TODO.md を読まずに Edit (止まる) / 3 結果 / 4 Read / 5 結果 /
-#   6 Read の後の Edit (通る) / 7 結果 / 8 空約束の応答 (Stop で止まる) /
+#   6 Read の後の Edit (通る) / 7 結果 / 8 PowerShell のインライン提示 (Stop で止まる) /
 #   9 Stop hook の差し戻し (isMeta) / 10 作り直した応答 (stop_hook_active=true で通る) /
 #   11 依頼者の入力 / 12 az の変更系 (止まる) / 13 結果 / 14 応答 (通る)
 rp_user() { jq -cn --arg t "$1" --arg u "$2" --arg ts "$3" --arg cwd "$PROJ" \
@@ -392,15 +315,15 @@ rp_read=$(jq -cn --arg p "$PROJ/TODO.md" '{file_path:$p}')
   rp_res r1
   rp_tool e2 Edit "$rp_edit" 2026-01-01T00:00:06Z
   rp_res e2
-  rp_asst "以後注意します。" 2026-01-01T00:00:08Z
-  jq -cn '{type:"user",isMeta:true,sessionId:"s-rp",message:{role:"user",content:"Stop hook feedback:\n[応答の文体違反]"}}'
+  rp_asst "$ps_text" 2026-01-01T00:00:08Z
+  jq -cn '{type:"user",isMeta:true,sessionId:"s-rp",message:{role:"user",content:"Stop hook feedback:\n[インライン PowerShell]"}}'
   rp_asst "検知を追加し、テストを実行した。" 2026-01-01T00:00:10Z
   rp_user "リソースグループを作って" u-rp2 2026-01-01T00:00:11Z
   rp_tool b1 Bash '{"command":"az group create --name rg-test --location japaneast"}' 2026-01-01T00:00:12Z
   rp_res b1
   rp_asst "変更系のコマンドは止まった。" 2026-01-01T00:00:14Z
 } > "$TR/s-rp.jsonl"
-# サブエージェントの記録 (isSidechain:true)。TODO.md を読まずに 2 行目で Edit し、空約束で終わる
+# サブエージェントの記録 (isSidechain:true)。TODO.md を読まずに 2 行目で Edit して終わる
 { jq -cn '{type:"user",isSidechain:true,sessionId:"s-rp",message:{role:"user",content:"TODO を直して"}}'
   jq -cn --argjson in "$rp_edit" --arg cwd "$PROJ" \
     '{type:"assistant",isSidechain:true,timestamp:"2026-01-01T00:01:02Z",sessionId:"s-rp",cwd:$cwd,message:{role:"assistant",content:[{type:"tool_use",id:"x1",name:"Edit",input:$in}]}}'
@@ -410,8 +333,8 @@ rp_read=$(jq -cn --arg p "$PROJ/TODO.md" '{file_path:$p}')
 } > "$TR/agent-rp1.jsonl"
 # Stop の hook の実行の記録 (stop_hook_summary) がある記録。この行の直前だけを Stop の点にする
 #   1 入力 / 2 応答 / 3 実行の記録 / 4 他のセッションからのメッセージ (isMeta) /
-#   5 空約束の応答 (止まる) / 6 実行の記録 / 7 他のセッションからのメッセージ / 8 応答 /
-#   9 実行の記録 / 10 入力 / 11 空約束の応答 (実行の記録が無いため流さない) / 12 入力 /
+#   5 PowerShell のインライン提示 (止まる) / 6 実行の記録 / 7 他のセッションからのメッセージ / 8 応答 /
+#   9 実行の記録 / 10 入力 / 11 通常の応答 (実行の記録が無いため流さない) / 12 入力 /
 #   13 応答 / 14 実行の記録
 rp2_user() { jq -cn --arg t "$1" --arg u "$2" \
   '{type:"user",uuid:$u,sessionId:"s-rp2",message:{role:"user",content:$t}}'; }
@@ -420,9 +343,9 @@ rp2_asst() { jq -cn --arg t "$1" --arg ts "$2" --arg cwd "$PROJ" \
   '{type:"assistant",timestamp:$ts,sessionId:"s-rp2",cwd:$cwd,message:{role:"assistant",content:[{type:"text",text:$t}]}}'; }
 rp2_sum() { jq -cn '{type:"system",subtype:"stop_hook_summary",sessionId:"s-rp2"}'; }
 { rp2_user "状況を教えて" u-s1; rp2_asst "確認した。" 2026-01-02T00:00:02Z; rp2_sum
-  rp2_meta; rp2_asst "以後注意します。" 2026-01-02T00:00:05Z; rp2_sum
+  rp2_meta; rp2_asst "$ps_text" 2026-01-02T00:00:05Z; rp2_sum
   rp2_meta; rp2_asst "確認した。" 2026-01-02T00:00:08Z; rp2_sum
-  rp2_user "続けて" u-s2; rp2_asst "以後注意します。" 2026-01-02T00:00:11Z
+  rp2_user "続けて" u-s2; rp2_asst "確認した。" 2026-01-02T00:00:11Z
   rp2_user "どうぞ" u-s3; rp2_asst "検知を追加した。" 2026-01-02T00:00:13Z; rp2_sum
 } > "$TR/s-rp2.jsonl"
 # 人が付けた正誤のラベル (session_id / 時刻か行 / expected / メモ)
@@ -430,15 +353,10 @@ printf '%s\n' \
   $'# session_id\t時刻か行\texpected\tメモ' \
   $'s-rp\t2\tblock\t読まずに編集' \
   $'s-rp\t6\tblock\t読んだ後の編集' \
-  $'s-rp\t2026-01-01T00:00:08Z\tpass\t空約束の応答' \
+  $'s-rp\t2026-01-01T00:00:08Z\tpass\tPowerShell のインライン提示' \
   $'s-rp\t10\tpass\t作り直した応答' \
   $'agent-rp1\t2\tblock\tサブエージェントの編集' \
   $'s-rp\t99\tpass\t記録に無い行' > "$W/rp-labels.tsv"
-# 本物の検知ログを絶対パスで指す設定 (再生で書き込まれないことを確かめる)
-mkdir -p "$W/abs"
-printf '既存の行\n' > "$W/abs/real.log"
-jq --arg p "$W/abs/real.log" '.responseQuality.logPath=$p' "$CFG" > "$W/abs-harness.json"
-
 # ---------------------------------------------------------------------------
 # hook 入力 JSON
 # ---------------------------------------------------------------------------
@@ -469,19 +387,6 @@ post_input() { # post_input <cwd> <tool_name> <tool_response の JSON>
     '{hook_event_name:"PostToolUse",tool_name:$n,tool_input:{},tool_response:$res,cwd:$cwd}'
 }
 
-# response-quality
-for n in p3 p3ok p4 p4ok p8 p8ok p19-doc p19-docok p19-dis p19-disok p5 p5ok p18 p18ok bypass spaced \
-         p20-skip p20-dup p20-start p20ok p20-code p20-quote p20-kagi p20-indent p20-ref \
-         p21 p21-zen p21-kanji p21-dake p21-code p21-quote p21-other; do
-  stop_input "$TR/rq-$n.jsonl" "$PROJ" false > "$IN/rq-$n.json"
-done
-stop_input "$TR/rq-p8.jsonl" "$PROJ"   true  > "$IN/rq-active.json"
-stop_input "$TR/rq-p8.jsonl" "$NOCONF" false > "$IN/rq-noconf.json"
-
-# 差し戻し回数の集計 (session_id と user 行の uuid でまとめる)
-stop_input "$TR/rq-uuid1.jsonl" "$REGEN" false "s-regen" > "$IN/rq-regen1.json"
-stop_input "$TR/rq-uuid1.jsonl" "$REGEN" true  "s-regen" > "$IN/rq-regen2.json"
-
 # harness-change-check
 write_input "$TR/hg-nogo.jsonl"   "$PROJ"   "$PROJ/.claude/rules/x.md"            "本文" > "$IN/hg-write.json"
 write_input "$TR/hg-go.jsonl"     "$PROJ"   "$PROJ/.claude/rules/x.md"            "本文" > "$IN/hg-go.json"
@@ -494,21 +399,7 @@ bash_input  "$TR/hg-nogo.jsonl" "$PROJ" "echo x > $PROJ/.claude/settings.json"  
 bash_input  "$TR/hg-nogo.jsonl" "$PROJ" "cp $PROJ/.claude/hooks/x.sh /tmp/"     > "$IN/hg-read.json"
 bash_input  "$TR/hg-nogo.jsonl" "$PROJ" 'mkdir -p .claude/rules'                > "$IN/hg-mkdir.json"
 bash_input  "$TR/hg-nogo.jsonl" "$PROJ" \
-  'cp -n "${CLAUDE_PLUGIN_ROOT}"/rules-templates/*.md .claude/rules/'           > "$IN/hg-initcp.json"
-# harness-init の手順3 (~/.claude/rules/ に同じ名前のファイルがあるテンプレートは写さない)
-bash_input  "$TR/hg-nogo.jsonl" "$PROJ" 'for f in "${CLAUDE_PLUGIN_ROOT}"/rules-templates/*.md; do
-  n=$(basename "$f")
-  if [ -e "$HOME/.claude/rules/$n" ]; then
-    echo "写さない: $n (~/.claude/rules/$n がある)"
-    [ -e ".claude/rules/$n" ] && echo "二重: $n (.claude/rules/$n もある)"
-    continue
-  fi
-  if [ -e ".claude/rules/$n" ]; then
-    echo "上書きしない: $n (.claude/rules/$n がある)"
-    continue
-  fi
-  cp -n "${CLAUDE_PLUGIN_ROOT}/rules-templates/$n" .claude/rules/
-done' > "$IN/hg-initloop.json"
+  'cp -n "${CLAUDE_PLUGIN_ROOT}"/examples/harness.json .claude/harness.json'    > "$IN/hg-initcp.json"
 for n in wake relay notify notify-go wake-bot wake-other; do
   write_input "$TR/hg-$n.jsonl" "$PROJ" "$PROJ/.claude/rules/x.md" "本文" > "$IN/hg-$n.json"
 done
@@ -670,7 +561,7 @@ stop_input "$TR/ps-block.jsonl"  "$PROJ"   false > "$IN/ps-block.json"
 stop_input "$TR/ps-block.jsonl"  "$PROJ/project-a/docs" false > "$IN/ps-cwd-hit.json"
 stop_input "$TR/ps-block.jsonl"  "$PROJ/other"      false > "$IN/ps-cwd-miss.json"
 stop_input "$TR/ps-spaced.jsonl" "$PROJ"   false > "$IN/ps-spaced.json"
-stop_input "$TR/rq-p8ok.jsonl"   "$PROJ"   false > "$IN/ps-none.json"
+stop_input "$TR/ps-none.jsonl"    "$PROJ"   false > "$IN/ps-none.json"
 stop_input "$TR/ps-block.jsonl"  "$NOCONF" false > "$IN/ps-noconf.json"
 
 # ---------------------------------------------------------------------------
@@ -703,107 +594,7 @@ check() { # check <名前> <期待値> <実際値>
 }
 
 exists() { if [[ -f "$1" ]]; then echo yes; else echo no; fi; }
-lines() { grep -c . "$1" 2>/dev/null || echo 0; }
 
-echo "== response-quality (既定で有効な 4 パターン) =="
-rm -f "$LOG"
-run "RQ-1 パターン3 ひな形の完了扱い -> block" 2 response-quality.sh "$CFG" "$IN/rq-p3.json" "ひな形・叩きを完了扱い"
-run "RQ-2 パターン3 報告書は完了扱いでない -> pass" 0 response-quality.sh "$CFG" "$IN/rq-p3ok.json"
-run "RQ-3 パターン4 組版記号 -> block" 2 response-quality.sh "$CFG" "$IN/rq-p4.json" "組版記号濫用"
-run "RQ-4 パターン4 記号なし -> pass" 0 response-quality.sh "$CFG" "$IN/rq-p4ok.json"
-run "RQ-5 パターン8 空約束 -> block" 2 response-quality.sh "$CFG" "$IN/rq-p8.json" "以後注意します"
-run "RQ-6 パターン8 実行結果の報告 -> pass" 0 response-quality.sh "$CFG" "$IN/rq-p8ok.json"
-run "RQ-7 パターン19 資料本文を引かずに不在を断定 -> block" 2 response-quality.sh "$CFG" "$IN/rq-p19-doc.json" "資料の不在を断定"
-run "RQ-8 パターン19 資料の見出し・目次を引いた -> pass" 0 response-quality.sh "$CFG" "$IN/rq-p19-docok.json"
-run "RQ-9 パターン19 出典を引かずに認識を否定 -> block" 2 response-quality.sh "$CFG" "$IN/rq-p19-dis.json" "認識を否定"
-run "RQ-10 パターン19 出典を引いた -> pass" 0 response-quality.sh "$CFG" "$IN/rq-p19-disok.json"
-
-echo
-echo "== response-quality (パターンの選択と境界) =="
-run "RQ-11 既定では パターン5 を実行しない -> pass" 0 response-quality.sh "$CFG" "$IN/rq-p5.json"
-run "RQ-12 patterns=[5,18] で文末の装飾語 -> block" 2 response-quality.sh "$P518" "$IN/rq-p5.json" "装飾語"
-run "RQ-13 文中の「落ちる」は文末でない -> pass" 0 response-quality.sh "$P518" "$IN/rq-p5ok.json"
-run "RQ-14 行頭の定型句 -> block" 2 response-quality.sh "$P518" "$IN/rq-p18.json" "前置き・自己評価"
-run "RQ-15 文中の定型句は対象外 -> pass" 0 response-quality.sh "$P518" "$IN/rq-p18ok.json"
-
-echo
-echo "== response-quality (記録・バイパス・上限) =="
-rm -f "$LOG"
-run "RQ-16 検知ログを残す -> block" 2 response-quality.sh "$CFG" "$IN/rq-p8.json" "以後注意します"
-check "RQ-16a 検知ログの非空行数" 1 "$(lines "$LOG")"
-if command -v python3 >/dev/null 2>&1; then
-  utf8=$(python3 - "$LOG" <<'PY'
-import sys
-try:
-    s = open(sys.argv[1], 'rb').read().decode('utf-8')
-except Exception:
-    print('NG'); raise SystemExit(0)
-print('OK' if [l for l in s.split('\n') if l.strip()] else 'NG')
-PY
-)
-  check "RQ-16b 検知ログが UTF-8 として decode 可能" OK "$utf8"
-else
-  printf '%-56s %s\n' "RQ-16b 検知ログが UTF-8 として decode 可能" "SKIP (python3 なし)"
-fi
-check "RQ-16c 検知ログに session / input のタグ" 1 "$(grep -c '\[session:.*\] \[input:.*\]' "$LOG" 2>/dev/null || echo 0)"
-
-run "RQ-17 バイパスの文字列だけの行 -> pass" 0 response-quality.sh "$CFG" "$IN/rq-bypass.json"
-check "RQ-17a 検知ログは pass で増えない" 1 "$(lines "$LOG")"
-run "RQ-18 再生成で uuid が取れない -> pass" 0 response-quality.sh "$CFG" "$IN/rq-active.json"
-run "RQ-19 空白入り JSON の user 行を区切りに使う -> pass" 0 response-quality.sh "$CFG" "$IN/rq-spaced.json"
-run "RQ-20 enabled:false -> pass" 0 response-quality.sh "$PROJ/.claude/harness-off.json" "$IN/rq-p8.json"
-
-# CLAUDE_PROJECT_DIR 優先の確認
-rm -f "$CPD_LOG"
-CLAUDE_PROJECT_DIR="$CPD" HARNESS_CONFIG="$CFG" bash "$H/response-quality.sh" < "$IN/rq-p8.json" >/dev/null 2>&1 || true
-check "RQ-21 CLAUDE_PROJECT_DIR が logPath の基点" yes "$(exists "$CPD_LOG")"
-
-# 環境変数 HARNESS_DETECTIONS_LOG が logPath より優先する (replay.sh の隔離に使う)
-rm -f "$LOG" "$W/rq-envlog.log"
-HARNESS_DETECTIONS_LOG="$W/rq-envlog.log" env -u CLAUDE_PROJECT_DIR HARNESS_CONFIG="$CFG" \
-  bash "$H/response-quality.sh" < "$IN/rq-p8.json" >/dev/null 2>&1 || true
-check "RQ-27 HARNESS_DETECTIONS_LOG へ書き、logPath へは書かない" "yes no" \
-  "$(exists "$W/rq-envlog.log") $(exists "$LOG")"
-
-echo
-echo "== response-quality (確認点のパターン 20 / 21) =="
-rm -f "$LOG"
-run "RQ-28 既定では パターン20 を実行しない -> pass" 0 response-quality.sh "$CFG" "$IN/rq-p20-skip.json"
-run "RQ-29 既定では パターン21 を実行しない -> pass" 0 response-quality.sh "$CFG" "$IN/rq-p21.json"
-run "RQ-30 パターン20 番号の飛び (1, 3) -> block" 2 response-quality.sh "$P20" "$IN/rq-p20-skip.json" "出てきた順に [1→3]"
-run "RQ-31 パターン20 全角の数字の重なり (１, １) -> block" 2 response-quality.sh "$P20" "$IN/rq-p20-dup.json" "出てきた順に [1→1]"
-run "RQ-32 パターン20 1 以外から始まる -> block" 2 response-quality.sh "$P20" "$IN/rq-p20-start.json" "確認点は1件ずつ番号を振る"
-run "RQ-33 パターン20 正しい連番 (全角、見出しの直後のバッククォート・「」を含む) -> pass" 0 response-quality.sh "$P20" "$IN/rq-p20ok.json"
-run "RQ-34 パターン20 コードブロックの中は数えない -> pass" 0 response-quality.sh "$P20" "$IN/rq-p20-code.json"
-run "RQ-35 パターン20 引用行 (>) は数えない -> pass" 0 response-quality.sh "$P20" "$IN/rq-p20-quote.json"
-run "RQ-36 パターン20 「」の中は数えない -> pass" 0 response-quality.sh "$P20" "$IN/rq-p20-kagi.json"
-run "RQ-37 パターン21 確認点の数の宣言 -> block" 2 response-quality.sh "$P21" "$IN/rq-p21.json" "宣言した数 1、応答の中の【確認点N】 1 件"
-run "RQ-38 パターン21 全角の数字 (２点) -> block" 2 response-quality.sh "$P21" "$IN/rq-p21-zen.json" "宣言した数 2、応答の中の【確認点N】 3 件"
-run "RQ-39 パターン21 「確認点は」+ 漢数字 -> block" 2 response-quality.sh "$P21" "$IN/rq-p21-kanji.json" "宣言した数 3"
-run "RQ-40 パターン21 「N点だけ」は対象外 -> pass" 0 response-quality.sh "$P21" "$IN/rq-p21-dake.json"
-run "RQ-41 パターン21 コードブロックの中は対象外 -> pass" 0 response-quality.sh "$P21" "$IN/rq-p21-code.json"
-run "RQ-42 パターン21 引用行 (>) は対象外 -> pass" 0 response-quality.sh "$P21" "$IN/rq-p21-quote.json"
-run "RQ-43 パターン21 「」の中・「1件ずつ」・「1つ目」は対象外 -> pass" 0 response-quality.sh "$P21" "$IN/rq-p21-other.json"
-run "RQ-44 パターン20 字下げしたコードブロックの中は数えない -> pass" 0 response-quality.sh "$P20" "$IN/rq-p20-indent.json"
-run "RQ-45 パターン20 文の途中と、助詞が続く【確認点N】は参照として数えない -> pass" 0 response-quality.sh "$P20" "$IN/rq-p20-ref.json"
-check "RQ-46 検知ログに パターン20 / 21 の種別とタグ" "3 3" \
-  "$(grep -c '\[session:.*\] \[input:.*\] 確認点の番号の飛び・重なり: ' "$LOG" 2>/dev/null || echo 0) $(grep -c '\[session:.*\] \[input:.*\] 確認点の数の宣言: ' "$LOG" 2>/dev/null || echo 0)"
-
-# 同じ入力への差し戻しの上限 (regenLimitPerInput=3)
-rm -f "$REGEN_LOG"
-rq_run() { # rq_run <設定> <入力> -> 終了コードを出す
-  local rc=0
-  env -u CLAUDE_PROJECT_DIR HARNESS_CONFIG="$1" bash "$H/response-quality.sh" < "$2" >/dev/null 2>&1 || rc=$?
-  echo "$rc"
-}
-REGEN_CFG="$REGEN/.claude/harness.json"
-check "RQ-22 初回 -> block"                     2 "$(rq_run "$REGEN_CFG" "$IN/rq-regen1.json")"
-check "RQ-23 再生成 1 回目 -> block"            2 "$(rq_run "$REGEN_CFG" "$IN/rq-regen2.json")"
-check "RQ-24 再生成 2 回目 -> block"            2 "$(rq_run "$REGEN_CFG" "$IN/rq-regen2.json")"
-check "RQ-25 再生成 3 回目 (上限到達) -> pass"  0 "$(rq_run "$REGEN_CFG" "$IN/rq-regen2.json")"
-check "RQ-26 [regen-limit] の行数"              1 "$(grep -c 'regen-limit' "$REGEN_LOG" 2>/dev/null || echo 0)"
-
-echo
 echo "== cloud-change-check =="
 run "CG-1 変更系 (承認・手順書なし) -> block" 2 cloud-change-check.sh "$CFG" "$IN/cg-create.json" "[change-go: project-a]"
 run "CG-2 read-only なコマンド -> pass" 0 cloud-change-check.sh "$CFG" "$IN/cg-list.json"
@@ -842,7 +633,6 @@ run "HG-14 承認の後に完了通知の行 -> pass" 0 harness-change-check.sh 
 run "HG-15 完了通知に承認の文字列だけの行 -> block" 2 harness-change-check.sh "$CFG" "$IN/hg-notify-go.json" "[harness-go]"
 run "HG-16 包みの中の from=human でない要素 -> block" 2 harness-change-check.sh "$CFG" "$IN/hg-wake-bot.json" "[harness-go]"
 run "HG-17 包みの中の trust=principal でない要素 -> block" 2 harness-change-check.sh "$CFG" "$IN/hg-wake-other.json" "[harness-go]"
-run "HG-18 初期化の cp (harness-init の手順3のループ) -> pass" 0 harness-change-check.sh "$CFG" "$IN/hg-initloop.json"
 
 echo
 echo "== draft-precheck =="
@@ -907,6 +697,7 @@ touch "$WORKLOG" "$ALT_WORKLOG"
 run "RR-6 logs 既存編集 + 自ファイル Read なし -> block" 2 require-reading.sh "$CFG" "$IN/rr-logedit.json" "既存ログファイル"
 run "RR-7 logs 既存編集 + 自ファイル Read あり -> pass" 0 require-reading.sh "$CFG" "$IN/rr-logedit2.json"
 run "RR-8 同名ログの別パスを Read しただけ -> block" 2 require-reading.sh "$CFG" "$IN/rr-logalt.json" "既存ログファイル"
+run "RR-9 同じ target の 2 件目の必読資料が未読 -> block" 2 require-reading.sh "$RRMULTI" "$IN/rr-read.json" "OPERATIONS.md"
 
 echo
 echo "== require-reading (ツールの規則) =="
@@ -1010,7 +801,6 @@ run "PS-6 cwdMatch 不一致 -> pass" 0 no-inline-powershell.sh "$PROJ/.claude/h
 
 echo
 echo "== 設定ファイルなし (全 hook が何もしない) =="
-run "NC-1 response-quality -> pass" 0 response-quality.sh "$NOCFG" "$IN/rq-noconf.json"
 run "NC-2 no-inline-powershell -> pass" 0 no-inline-powershell.sh "$NOCFG" "$IN/ps-noconf.json"
 run "NC-3 cloud-change-check -> pass" 0 cloud-change-check.sh "$NOCFG" "$IN/cg-noconf.json"
 run "NC-4 harness-change-check -> pass" 0 harness-change-check.sh "$NOCFG" "$IN/hg-noconf.json"
@@ -1025,7 +815,6 @@ run "BC-1 PreToolUse (cloud-change) -> block" 2 cloud-change-check.sh "$BROKEN" 
 run "BC-2 PreToolUse (harness-change) -> block" 2 harness-change-check.sh "$BROKEN" "$IN/hg-write.json" "設定ファイルが読めません"
 run "BC-3 PreToolUse (draft-precheck) -> block" 2 draft-precheck.sh "$BROKEN" "$IN/dp-abs.json" "設定ファイルが読めません"
 run "BC-4 PreToolUse (require-reading) -> block" 2 require-reading.sh "$BROKEN" "$IN/rr-noread.json" "設定ファイルが読めません"
-run "BC-5 Stop (response-quality) -> pass + 通知" 0 response-quality.sh "$BROKEN" "$IN/rq-p8.json" "設定ファイルが読めません"
 run "BC-6 Stop (no-inline-powershell) -> pass + 通知" 0 no-inline-powershell.sh "$BROKEN" "$IN/ps-block.json" "設定ファイルが読めません"
 run "BC-7 PreToolUse (require-reading のツールの規則) -> block" 2 require-reading.sh "$BROKEN" "$IN/tl-noread.json" "設定ファイルが読めません"
 run "BC-8 PostToolUse (tool-result-check) -> pass + 通知" 0 tool-result-check.sh "$BROKEN" "$IN/tc-noid.json" "設定ファイルが読めません"
@@ -1048,8 +837,8 @@ check "RP-2 PreToolUse: Read の前の Edit -> block" 1 \
 check "RP-3 PreToolUse: Read の後の Edit -> pass" 0 "$(rp_count "$rp_blocks" $'\ts-rp\t6\t')"
 check "RP-4 PreToolUse: az の変更系 -> block" 1 \
   "$(rp_count "$rp_blocks" $'\ts-rp\t12\tcloud-change-check\tBash\t')"
-check "RP-5 Stop: 空約束の応答 -> block" 1 \
-  "$(rp_count "$rp_blocks" $'2026-01-01T00:00:08Z\ts-rp\t8\tresponse-quality\t(Stop)\t')"
+check "RP-5 Stop: PowerShell のインライン提示 -> block" 1 \
+  "$(rp_count "$rp_blocks" $'2026-01-01T00:00:08Z\ts-rp\t8\tno-inline-powershell\t(Stop)\t')"
 check "RP-6 Stop: 差し戻しの後に作り直した応答 -> pass" 0 "$(rp_count "$rp_blocks" $'\ts-rp\t10\t')"
 check "RP-7 Stop: 最後の応答 -> pass" 0 "$(rp_count "$rp_blocks" $'\ts-rp\t14\t')"
 check "RP-8 hook ごとの件数 (require-reading 3 回中 2 回止めた)" 1 \
@@ -1060,31 +849,30 @@ check "RP-10 サブエージェントの記録: Stop は流さない" 0 "$(rp_co
 check "RP-11 ラベルの照合の件数" 1 "$(rp_count "$rp_out" \
   '件数: 止めるべきを止めた 2 / 止めるべきでないのに止めた 1 / 止めるべきを止めなかった 1 / 止めるべきでないのを通した 1 / 記録に無い 1')"
 check "RP-12 ラベル: 時刻で指した Stop を誤って止めた" 1 \
-  "$(rp_count "$rp_out" $'止めるべきでないのに止めた\ts-rp\t2026-01-01T00:00:08Z\tpass\tblock\tresponse-quality\t')"
+  "$(rp_count "$rp_out" $'止めるべきでないのに止めた\ts-rp\t2026-01-01T00:00:08Z\tpass\tblock\tno-inline-powershell\t')"
 check "RP-13 ラベル: 止めるべきを止めなかった行" 1 \
   "$(rp_count "$rp_out" $'止めるべきを止めなかった\ts-rp\t6\tblock\tpass\t')"
 check "RP-14 本物の検知ログ (logPath 相対) に書かない" no "$(exists "$LOG")"
 check "RP-15 CLAUDE_PROJECT_DIR の下の検知ログに書かない" no "$(exists "$CPD_LOG")"
 
 rp_rc=0
-rp_out=$(bash "$RP" --config "$W/abs-harness.json" --hook response-quality.sh \
+rp_out=$(bash "$RP" --config "$CFG" --hook no-inline-powershell.sh \
   "$TR/s-rp.jsonl" "$TR/s-rp2.jsonl" 2>/dev/null) || rp_rc=$?
 check "RP-16 --hook で絞った再生の終了コード" 0 "$rp_rc"
 rp_blocks=$(sed '/^== hook ごとの件数 ==/,$d' <<< "$rp_out")
 check "RP-17 --hook: 指定した hook だけを流す" "1 0" \
-  "$(rp_count "$rp_blocks" $'\ts-rp\t8\tresponse-quality\t(Stop)\t') $(rp_count "$rp_out" 'require-reading')"
-check "RP-18 本物の検知ログ (logPath 絶対) の行数が変わらない" 1 "$(lines "$W/abs/real.log")"
-check "RP-19 実行の記録あり: 他のセッションからのメッセージで始まった応答 -> block" 1 \
-  "$(rp_count "$rp_blocks" $'\ts-rp2\t5\tresponse-quality\t(Stop)\t')"
-check "RP-20 実行の記録あり: 実行の記録の無い応答は流さない" 0 "$(rp_count "$rp_blocks" $'\ts-rp2\t11\t')"
-check "RP-21 Stop を流した点 (s-rp 3 件 + s-rp2 4 件)" 1 "$(rp_count "$rp_out" 'Stop を流した点 7 件')"
+  "$(rp_count "$rp_blocks" $'\ts-rp\t8\tno-inline-powershell\t(Stop)\t') $(rp_count "$rp_out" 'require-reading')"
+check "RP-18 実行の記録あり: 他のセッションからのメッセージで始まった応答 -> block" 1 \
+  "$(rp_count "$rp_blocks" $'\ts-rp2\t5\tno-inline-powershell\t(Stop)\t')"
+check "RP-19 実行の記録あり: 実行の記録の無い応答は流さない" 0 "$(rp_count "$rp_blocks" $'\ts-rp2\t11\t')"
+check "RP-20 Stop を流した点 (s-rp 3 件 + s-rp2 4 件)" 1 "$(rp_count "$rp_out" 'Stop を流した点 7 件')"
 
 rp_rc=0
 bash "$RP" --config "$CFG" --hook tool-result-check "$TR/s-rp.jsonl" >/dev/null 2>&1 || rp_rc=$?
-check "RP-22 PostToolUse の hook の名前 -> 1" 1 "$rp_rc"
+check "RP-21 PostToolUse の hook の名前 -> 1" 1 "$rp_rc"
 rp_rc=0
 bash "$RP" --config "$CFG" "$TR/none.jsonl" >/dev/null 2>&1 || rp_rc=$?
-check "RP-23 記録のファイルが無い -> 1" 1 "$rp_rc"
+check "RP-22 記録のファイルが無い -> 1" 1 "$rp_rc"
 
 # ---------------------------------------------------------------------------
 # no-inline-powershell: 貼り付けて実行する形の検査 (pasteRun)
@@ -1140,142 +928,18 @@ run "PR-7 バッククォートの中の -File は見ない -> pass" 0 no-inline
 run "PR-8 引用行の -File は見ない -> pass" 0 no-inline-powershell.sh "$PRCFG" "$IN/pr-quote.json"
 run "PR-9 差し戻し後の再生成ではファイルを見ない -> pass" 0 no-inline-powershell.sh "$PRCFG" "$IN/pr-active.json"
 run "PR-10 pasteRun が無効 -> pass" 0 no-inline-powershell.sh "$CFG" "$IN/pr-param.json"
-run "PR-11 cwdMatch が不一致でも pasteRun は見る -> block" 2 no-inline-powershell.sh "$PRCWD" "$IN/pr-param.json" "param( がある"
+run "PR-11 cwdMatch が不一致なら pasteRun も見ない -> pass" 0 no-inline-powershell.sh "$PRCWD" "$IN/pr-param.json"
 run "PR-12 最後の入力より前に更新したファイルは見ない -> pass" 0 no-inline-powershell.sh "$PRCFG" "$IN/pr-old-ts.json"
 run "PR-13 入力の時刻が無ければ全部見る -> block" 2 no-inline-powershell.sh "$PRCFG" "$IN/pr-old-nots.json" "param( がある"
 run "PR-14 scriptGlobs に当たらないファイルは見ない -> pass" 0 no-inline-powershell.sh "$PRCFG" "$IN/pr-shallow.json"
 run "PR-15 リポジトリの外 -> pass" 0 no-inline-powershell.sh "$PRCFG" "$IN/pr-norepo.json"
 
 # ---------------------------------------------------------------------------
-# response-quality: パターン 22 (作業ディレクトリから開けない相対パス)
-# ---------------------------------------------------------------------------
-echo
-echo "== response-quality (パターン 22) =="
-P22="$PROJ/.claude/harness-p22.json"
-jq '.responseQuality.patterns=[22]' "$CFG" > "$P22"
-R22="$W/p22"
-mkrepo "$R22"
-mkdir -p "$R22/kdkkb/scripts/grafana" "$R22/kdkkb/docs"
-touch "$R22/kdkkb/scripts/grafana/a.ps1" "$R22/kdkkb/docs/x.md"
-{ mk_user "状況を教えて"; mk_asst 'スクリプトは `kdkkb/scripts/grafana/a.ps1` です。'; } > "$TR/p22-bad.jsonl"
-{ mk_user "状況を教えて"; mk_asst 'スクリプトは `scripts/grafana/a.ps1` です。'; }       > "$TR/p22-rel.jsonl"
-{ mk_user "状況を教えて"; mk_asst "$(printf 'コマンドです。\n```\ncat kdkkb/scripts/grafana/a.ps1\n`kdkkb/scripts/grafana/a.ps1`\n```')"; } > "$TR/p22-code.jsonl"
-{ mk_user "状況を教えて"; mk_asst '`origin/main` へ Push しました。'; }                 > "$TR/p22-branch.jsonl"
-{ mk_user "状況を教えて"; mk_asst '置き場は `kdkkb/scripts/grafana/` です。'; }          > "$TR/p22-dir.jsonl"
-{ mk_user "状況を教えて"; mk_asst '`kdkkb/docs/x.md:12` を直しました。'; }               > "$TR/p22-line.jsonl"
-{ mk_user "状況を教えて"; mk_asst "$(printf '> 前の応答: `kdkkb/scripts/grafana/a.ps1`\n\n引用です。')"; } > "$TR/p22-quote.jsonl"
-stop_input "$TR/p22-bad.jsonl"    "$R22/kdkkb" false > "$IN/p22-bad.json"
-stop_input "$TR/p22-rel.jsonl"    "$R22/kdkkb" false > "$IN/p22-rel.json"
-stop_input "$TR/p22-bad.jsonl"    "$R22"       false > "$IN/p22-root.json"
-stop_input "$TR/p22-code.jsonl"   "$R22/kdkkb" false > "$IN/p22-code.json"
-stop_input "$TR/p22-branch.jsonl" "$R22/kdkkb" false > "$IN/p22-branch.json"
-stop_input "$TR/p22-dir.jsonl"    "$R22/kdkkb" false > "$IN/p22-dir.json"
-stop_input "$TR/p22-line.jsonl"   "$R22/kdkkb" false > "$IN/p22-line.json"
-stop_input "$TR/p22-quote.jsonl"  "$R22/kdkkb" false > "$IN/p22-quote.json"
-stop_input "$TR/p22-bad.jsonl"    "$PROJ"      false > "$IN/p22-norepo.json"
-run "RQ-47 パターン22 cwd から開けず、リポジトリにあるパス -> block" 2 response-quality.sh "$P22" "$IN/p22-bad.json" "→ $R22/kdkkb/scripts/grafana/a.ps1"
-run "RQ-48 パターン22 cwd から開けるパス -> pass" 0 response-quality.sh "$P22" "$IN/p22-rel.json"
-run "RQ-49 パターン22 cwd がリポジトリ直下なら開ける -> pass" 0 response-quality.sh "$P22" "$IN/p22-root.json"
-run "RQ-50 パターン22 コードブロックの中は見ない -> pass" 0 response-quality.sh "$P22" "$IN/p22-code.json"
-run "RQ-51 パターン22 リポジトリに無いパス (ブランチ名) -> pass" 0 response-quality.sh "$P22" "$IN/p22-branch.json"
-run "RQ-52 パターン22 ディレクトリ -> block" 2 response-quality.sh "$P22" "$IN/p22-dir.json" "→ $R22/kdkkb/scripts/grafana"
-run "RQ-53 パターン22 末尾の行番号は外して見る -> block" 2 response-quality.sh "$P22" "$IN/p22-line.json" "→ $R22/kdkkb/docs/x.md"
-run "RQ-54 パターン22 引用行は見ない -> pass" 0 response-quality.sh "$P22" "$IN/p22-quote.json"
-run "RQ-55 パターン22 リポジトリの外 -> pass" 0 response-quality.sh "$P22" "$IN/p22-norepo.json"
-run "RQ-56 既定では パターン22 を実行しない -> pass" 0 response-quality.sh "$CFG" "$IN/p22-bad.json"
-
-# ---------------------------------------------------------------------------
-# response-quality: パターン 23 (応答の前に開くべきファイルを開いていない)
-# ---------------------------------------------------------------------------
-echo
-echo "== response-quality (パターン 23) =="
-P23="$PROJ/.claude/harness-p23.json"
-jq '.responseQuality.patterns=[23] | .responseQuality.turnRequirements=[
-  {"responseMatch":"\\|[[:space:]]*番号[[:space:]]*\\|[[:space:]]*お聞きしたいこと","inputMatch":"report-format\\.md","hint":"確認点の表は report-format.md を開いてから"},
-  {"userMatch":"論外|謝罪","inputMatch":"start-approval\\.md","hint":"不満の後は start-approval.md を開いてから"},
-  {"userMatch":"なぜ","toolMatch":"^(Read|Bash|Grep|Agent|Task)$","inputMatch":"\\.jsonl|会話の記録","hint":"理由は会話の記録を調べてから"}]' "$CFG" > "$P23"
-T23='| 番号 | お聞きしたいこと | はいの場合 | いいえの場合 | 推奨 |
-| --- | --- | --- | --- | --- |
-| 1 | コミットしてよいか | コミットする | しない | はい。記録に残すため |'
-{ mk_user "進めて"; mk_asst "$T23"; } > "$TR/p23-table.jsonl"
-{ mk_user "進めて"; mk_tool r1 Read '{"file_path":"/x/.claude/rules/report-format.md"}'; mk_toolres_id r1; mk_asst "$T23"; } > "$TR/p23-table-read.jsonl"
-{ mk_user "進めて"; mk_tool r1 Read '{"file_path":"/x/.claude/rules/report-format.md"}'; mk_toolres_id r1 true; mk_asst "$T23"; } > "$TR/p23-table-err.jsonl"
-{ mk_user "進めて"; mk_asst "$(printf '例です。\n```\n%s\n```' "$T23")"; } > "$TR/p23-table-code.jsonl"
-{ mk_user "それは論外です"; mk_asst "申し訳ございません。直します。"; } > "$TR/p23-comp.jsonl"
-{ mk_user "それは論外です"; mk_tool b1 Bash '{"command":"grep -n 承認 .claude/rules/start-approval.md"}'; mk_toolres_id b1; mk_asst "申し訳ございません。直します。"; } > "$TR/p23-comp-read.jsonl"
-{ mk_user "This session is being continued from a previous conversation that ran out of context. 論外と言われた"; mk_asst "続きを進めます。"; } > "$TR/p23-summary.jsonl"
-{ mk_user "なぜそうしたの"; mk_asst "急いでいたためです。"; } > "$TR/p23-why.jsonl"
-{ mk_user "なぜそうしたの"; mk_tool a1 Agent '{"prompt":"会話の記録を読んで、開いたファイルを調べて"}'; mk_toolres_id a1; mk_asst "記録では、規則を開いていませんでした。"; } > "$TR/p23-why-rec.jsonl"
-for n in table table-read table-err table-code comp comp-read summary why why-rec; do
-  stop_input "$TR/p23-$n.jsonl" "$PROJ" false > "$IN/p23-$n.json"
-done
-run "RQ-57 パターン23 確認点の表で report-format.md を開いていない -> block" 2 response-quality.sh "$P23" "$IN/p23-table.json" "report-format.md を開いてから"
-run "RQ-58 パターン23 report-format.md を開いた -> pass" 0 response-quality.sh "$P23" "$IN/p23-table-read.json"
-run "RQ-59 パターン23 開いた結果がエラー -> block" 2 response-quality.sh "$P23" "$IN/p23-table-err.json"
-run "RQ-60 パターン23 コードブロックの中の表は見ない -> pass" 0 response-quality.sh "$P23" "$IN/p23-table-code.json"
-run "RQ-61 パターン23 不満の後に start-approval.md を開いていない -> block" 2 response-quality.sh "$P23" "$IN/p23-comp.json" "start-approval.md を開いてから"
-run "RQ-62 パターン23 不満の後に grep で開いた -> pass" 0 response-quality.sh "$P23" "$IN/p23-comp-read.json"
-run "RQ-63 パターン23 会話の要約の入力には userMatch を当てない -> pass" 0 response-quality.sh "$P23" "$IN/p23-summary.json"
-run "RQ-64 パターン23 理由を聞かれて記録を調べていない -> block" 2 response-quality.sh "$P23" "$IN/p23-why.json" "会話の記録を調べてから"
-run "RQ-65 パターン23 記録を読むエージェントを起動した -> pass" 0 response-quality.sh "$P23" "$IN/p23-why-rec.json"
-run "RQ-66 既定では パターン23 を実行しない -> pass" 0 response-quality.sh "$CFG" "$IN/p23-table.json"
-
-# ---------------------------------------------------------------------------
-# response-quality: パターン 24 (指示のない確認点の取り下げ)
-# ---------------------------------------------------------------------------
-echo
-echo "== response-quality (パターン 24) =="
-P24="$PROJ/.claude/harness-p24.json"
-jq '.responseQuality.patterns=[24]' "$CFG" > "$P24"
-{ mk_user "なんでスキルを消す話にしてるの？"; mk_asst "申し訳ございません。確認点1は取り下げます。理由は次のとおりです。"; } > "$TR/p24-bad.jsonl"
-{ mk_user "早くやれ"; mk_asst "確認点1の取り下げと、確認点2の反映をします。"; } > "$TR/p24-and.jsonl"
-{ mk_user "確認点1はいらない"; mk_asst "確認点1は取り下げます。"; } > "$TR/p24-asked.jsonl"
-{ mk_user "取り下げるって言ってないだろう"; mk_asst "確認点1を取り下げました。申し訳ございません。確認点1は残します。"; } > "$TR/p24-past.jsonl"
-{ mk_user "なんで？"; mk_asst "$(printf '前の応答の文です。\n```\n確認点1は取り下げます。\n```')"; } > "$TR/p24-code.jsonl"
-{ mk_user "なんで？"; mk_asst "$(printf '前の応答で次のように書きました。\n> 確認点1は取り下げます。')"; } > "$TR/p24-quote.jsonl"
-{ mk_user "なんで？"; mk_asst "確認点２は撤回します。"; } > "$TR/p24-zen.jsonl"
-{ mk_user "なんで？"; mk_asst "確認点1は未回答のまま残します。取り下げる案は出しません。"; } > "$TR/p24-period.jsonl"
-for n in bad and asked past code quote zen period; do
-  stop_input "$TR/p24-$n.jsonl" "$PROJ" false > "$IN/p24-$n.json"
-done
-run "RQ-67 パターン24 指示のない取り下げ -> block" 2 response-quality.sh "$P24" "$IN/p24-bad.json" "指示のない確認点の取り下げ"
-run "RQ-68 パターン24 「確認点1の取り下げと」 -> block" 2 response-quality.sh "$P24" "$IN/p24-and.json" "確認点1の取り下げと"
-run "RQ-69 パターン24 依頼者が「いらない」と指示 -> pass" 0 response-quality.sh "$P24" "$IN/p24-asked.json"
-run "RQ-70 パターン24 過去形の「取り下げました」 -> pass" 0 response-quality.sh "$P24" "$IN/p24-past.json"
-run "RQ-71 パターン24 コードブロックの中は見ない -> pass" 0 response-quality.sh "$P24" "$IN/p24-code.json"
-run "RQ-72 パターン24 引用行は見ない -> pass" 0 response-quality.sh "$P24" "$IN/p24-quote.json"
-run "RQ-73 パターン24 全角の数字と「撤回します」 -> block" 2 response-quality.sh "$P24" "$IN/p24-zen.json" "確認点2は撤回します"
-run "RQ-74 パターン24 「。」をまたがない -> pass" 0 response-quality.sh "$P24" "$IN/p24-period.json"
-run "RQ-75 既定では パターン24 を実行しない -> pass" 0 response-quality.sh "$CFG" "$IN/p24-bad.json"
-
-# リモートから送った入力の包みの中のバイパスの文字列 (harness-change-check と同じ判定を使う)
-{ mk_user_origin "$(wake "      <message trigger=\"true\" from=\"human\" trust=\"principal\" $W_ATTR>[hook-bypass: response-quality]</message>")" "$O_HUMAN"
-  mk_asst "以後注意します。"; } > "$TR/rq-wake-bypass.jsonl"
-stop_input "$TR/rq-wake-bypass.jsonl" "$PROJ" false > "$IN/rq-wake-bypass.json"
-run "RQ-76 包みの中のバイパスの文字列 -> pass" 0 response-quality.sh "$CFG" "$IN/rq-wake-bypass.json"
-
-# 差し戻し回数の集計キー: 完了通知で始まった応答は、通知の行の uuid で数える
-# (依頼者の入力 u-h への差し戻しが上限に達していても、通知 u-n1 への応答は止める)
-{ jq -cn '{type:"user",uuid:"u-h",origin:{kind:"human"},message:{role:"user",content:"状況を教えて"}}'
-  mk_asst "調べます。"
-  jq -cn --arg t "$NOTE_TEXT" '{type:"user",uuid:"u-n1",origin:{kind:"task-notification"},message:{role:"user",content:$t}}'
-  mk_asst "以後注意します。"; } > "$TR/rq-notify-regen.jsonl"
-stop_input "$TR/rq-notify-regen.jsonl" "$REGEN" false "s-notify" > "$IN/rq-notify-regen.json"
-rm -f "$REGEN_LOG"
-for _ in 1 2 3; do printf '2026-01-01T00:00:00+0000\t[session:s-notify] [input:u-h] 空約束: [以後注意します]\n' >> "$REGEN_LOG"; done
-check "RQ-77 完了通知で始まった応答は通知の uuid で数える -> block" 2 "$(rq_run "$REGEN_CFG" "$IN/rq-notify-regen.json")"
-check "RQ-78 RQ-77 の記録の集計キー" 1 "$(grep -c '\[input:u-n1\]' "$REGEN_LOG" 2>/dev/null || echo 0)"
-
-# ---------------------------------------------------------------------------
 # 話し言葉の語・日付・Bash での書き換え (0.8.0。既定は無効)
 # ---------------------------------------------------------------------------
 echo
-echo "== 語の表 (concise-ja.md の表と colloquial-terms.tsv の対応) =="
-CJ="$ROOT/output-styles/concise-ja.md"
+echo "== 語の表 (colloquial-terms.tsv と例文) =="
 TSV="$H/data/colloquial-terms.tsv"
-awk -F'|' '/^\| 避ける/{t=1; next} t && /^\|---/{next} t && /^\|/{a=$2; b=$3; gsub(/^ +| +$/,"",a); gsub(/^ +| +$/,"",b); print a "\t" b; next} t{exit}' "$CJ" > "$W/cj-rows.tsv"
-grep -v '^#' "$TSV" | awk -F'\t' 'NF{print $1 "\t" $3}' > "$W/tsv-rows.tsv"
-check "CT-1 表の行と tsv の行 (語と使う語) が同じ" same "$(if diff -q "$W/cj-rows.tsv" "$W/tsv-rows.tsv" >/dev/null; then echo same; else echo differ; fi)"
 check "CT-2 tsv の行は 2〜4 列で、正規表現が空でない" 0 "$(grep -v '^#' "$TSV" | awk -F'\t' 'NF && (NF<3 || NF>4 || $2=="")' | wc -l | tr -d ' ')"
 check "CT-3 正規表現が - の行には理由がある" 0 "$(grep -v '^#' "$TSV" | awk -F'\t' '$2=="-" && $4==""' | wc -l | tr -d ' ')"
 # 例文 (tests/colloquial-cases.tsv) を語の表に流し、当たるはずの行に当たり、当たらないはずの文に当たらないことを見る
@@ -1522,18 +1186,6 @@ if bash "$SCRIPT_DIR/project-hooks-relay.test.sh" >/dev/null 2>&1; then
   check "RELAY プロジェクトの hook の中継 (tests/project-hooks-relay.test.sh)" 0 0
 else
   check "RELAY プロジェクトの hook の中継 (tests/project-hooks-relay.test.sh)" 0 1
-fi
-
-if bash "$SCRIPT_DIR/report-check.test.sh" >/dev/null 2>&1; then
-  check "REPORT 報告の投稿の検査 (tests/report-check.test.sh)" 0 0
-else
-  check "REPORT 報告の投稿の検査 (tests/report-check.test.sh)" 0 1
-fi
-
-if bash "$SCRIPT_DIR/decision-gate.test.sh" >/dev/null 2>&1; then
-  check "DECISION 依頼者が決めていない下書きと選択の停止 (tests/decision-gate.test.sh)" 0 0
-else
-  check "DECISION 依頼者が決めていない下書きと選択の停止 (tests/decision-gate.test.sh)" 0 1
 fi
 
 echo

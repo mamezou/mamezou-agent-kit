@@ -9,7 +9,7 @@
 #   --labels  人が付けた正誤のラベル (TSV)。列は session_id、時刻か行番号、expected (block か
 #             pass)、メモ。# で始まる行と空行、1 列目が session_id の見出しの行は読み飛ばす。
 #             指定すると、ラベルの行ごとに期待どおりかを表にし、件数を出す
-#   --hook    流す hook を名前で絞る (例: response-quality。.sh は付けても付けなくてもよい)。
+#   --hook    流す hook を名前で絞る (例: no-inline-powershell。.sh は付けても付けなくてもよい)。
 #             複数回指定できる。省略時は hooks.json の PreToolUse と Stop の hook をすべて流す
 #
 # 流す hook は、このスクリプトと同じプラグインの hooks/hooks.json と hooks/*.sh。
@@ -33,15 +33,13 @@
 #                   セッションの要約の行と、応答の途中で届いた依頼者の入力の直前も点になるため、
 #                   Stop が流れていない点を流すことがある
 #               差し戻しの後の生成は stop_hook_active=true で流す。区切りの後ろに assistant の
-#               text が無い点は流さない (response-quality.sh は text が空だと 2 秒待ってから
-#               通すため、先に除く)
+#               text が無い点は流さない (Stop の hook が本文を見る検査を無駄に流さないため)
 #   終了コード 2 を「止めた」と数える。0 と 2 以外はエラーとして数え、標準エラーへ出す
 #
 # 隔離 (利用者の本物のログと設定を汚さない):
 #   - 設定ファイルは一時ディレクトリへ写し、環境変数 HARNESS_CONFIG で写しを渡す
-#   - hook が書き込むのは検知ログ (再生成の回数の集計にも使う) だけ。環境変数
-#     HARNESS_DETECTIONS_LOG で一時ディレクトリへ向ける。設定の logPath が絶対パスでも、
-#     本物のログには書かない
+#   - hook や中継先が検知ログを書く場合に備え、環境変数 HARNESS_DETECTIONS_LOG で
+#     一時ディレクトリへ向ける
 #   - CLAUDE_PROJECT_DIR は外す。TMPDIR とカレントディレクトリも一時ディレクトリにする
 #   - 一時ディレクトリは終了時に消す
 #
