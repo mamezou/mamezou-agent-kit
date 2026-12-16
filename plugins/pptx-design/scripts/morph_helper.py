@@ -5,7 +5,7 @@ Uses only the Python 3 standard library.
 """
 
 import argparse
-import os
+import io
 import re
 import shutil
 import sys
@@ -29,6 +29,50 @@ NS = {
 for _pfx, _uri in NS.items():
     if _pfx != "rel":
         ET.register_namespace(_pfx, _uri)
+
+
+def parse_xml_preserving_ns(xml_bytes: bytes) -> tuple[ET.Element, list[tuple[str, str]]]:
+    """Parse XML while registering every prefix declared in the document and returning root xmlns pairs."""
+    ns_pairs: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for _, pair in ET.iterparse(io.BytesIO(xml_bytes), events=("start-ns",)):
+        pfx, uri = pair
+        if pfx and uri:
+            ET.register_namespace(pfx, uri)
+        if pfx not in seen:
+            ns_pairs.append((pfx, uri))
+            seen.add(pfx)
+    root = ET.fromstring(xml_bytes)
+    return root, ns_pairs
+
+
+def serialize_xml_preserving_ns(root: ET.Element, ns_pairs: list[tuple[str, str]], default_ns: str | None = None) -> bytes:
+    """Serialize ElementTree root while preserving root xmlns declarations required by mc:Ignorable / Requires."""
+    if default_ns:
+        ET.register_namespace("", default_ns)
+    raw = ET.tostring(root, encoding="utf-8", xml_declaration=True).decode("utf-8")
+    if default_ns:
+        # Restore p prefix if needed by subsequent calls
+        for pfx, uri in NS.items():
+            if pfx != "rel":
+                ET.register_namespace(pfx, uri)
+
+    # Re-attach any original xmlns:pfx="uri" missing from the serialized root opening tag
+    m = re.search(r"<([A-Za-z_][\w.:-]*)([^>]*?)(/?)>", raw)
+    if not m:
+        return raw.encode("utf-8")
+    tag_name, attrs, self_close = m.group(1), m.group(2), m.group(3)
+    extra = []
+    for pfx, uri in ns_pairs:
+        if not pfx:
+            continue
+        decl = f'xmlns:{pfx}="'
+        if decl not in attrs:
+            extra.append(f' xmlns:{pfx}="{uri}"')
+    if extra:
+        new_open = f"<{tag_name}{attrs}{''.join(extra)}{self_close}>"
+        raw = raw[: m.start()] + new_open + raw[m.end() :]
+    return raw.encode("utf-8")
 
 
 def parse_slide_range(spec: str, total: int) -> set[int]:
@@ -79,6 +123,18 @@ def ordered_slide_paths(zf: zipfile.ZipFile) -> tuple[list[str], int, int]:
     return slides, slide_w, slide_h
 
 
+def find_shape_xfrm(elem: ET.Element) -> ET.Element | None:
+    """Locate transform element for standard shapes (a:xfrm) or graphicFrame tables/charts (p:xfrm)."""
+    xfrm = elem.find("./p:spPr/a:xfrm", NS)
+    if xfrm is None:
+        xfrm = elem.find("./p:grpSpPr/a:xfrm", NS)
+    if xfrm is None:
+        xfrm = elem.find("./p:xfrm", NS)
+    if xfrm is None:
+        xfrm = elem.find(".//a:xfrm", NS)
+    return xfrm
+
+
 def collect_slide_shapes(root: ET.Element) -> dict[str, dict]:
     """Return spid -> {'name': str, 'x': int|None, 'y': int|None, 'cx': int|None, 'cy': int|None}."""
     shapes: dict[str, dict] = {}
@@ -95,7 +151,7 @@ def collect_slide_shapes(root: ET.Element) -> dict[str, dict]:
             continue
         spid = cnv.attrib.get("id", "")
         name = cnv.attrib.get("name", "")
-        xfrm = elem.find(".//a:xfrm", NS)
+        xfrm = find_shape_xfrm(elem)
         x = y = cx = cy = None
         if xfrm is not None:
             off = xfrm.find("a:off", NS)
@@ -135,7 +191,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
         slide_bang_names: list[dict[str, dict]] = []
 
         for idx, spath in enumerate(slides, 1):
-            root = ET.fromstring(zf.read(spath))
+            root, _ = parse_xml_preserving_ns(zf.read(spath))
             shapes = collect_slide_shapes(root)
 
             # 1. Check orphaned animation targets (<p:spTgt spid="...">)
@@ -241,9 +297,9 @@ def rewrite_pptx(input_path: Path, output_path: Path, slide_mutator) -> int:
                     data = zin.read(item.filename)
                     if item.filename in slide_to_idx:
                         idx = slide_to_idx[item.filename]
-                        root = ET.fromstring(data)
+                        root, ns_pairs = parse_xml_preserving_ns(data)
                         if slide_mutator(idx, len(slides), root):
-                            data = ET.tostring(root, encoding="UTF-8", xml_declaration=True)
+                            data = serialize_xml_preserving_ns(root, ns_pairs)
                             changed += 1
                     zout.writestr(item, data)
         output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -271,32 +327,32 @@ def cmd_tune_timing(args: argparse.Namespace) -> int:
     in_path = Path(args.input)
     out_path = Path(args.output) if args.output else in_path
 
+    behavior_parents = ("p:animEffect", "p:animMotion", "p:anim", "p:animScale", "p:animRot", "p:animClr")
+
     def mutator(idx: int, total: int, root: ET.Element) -> bool:
         targets = parse_slide_range(args.slides, total)
         if idx not in targets:
             return False
         modified = False
-        # Clean orphaned spTgt if requested
         shapes = collect_slide_shapes(root)
         timing = root.find("p:timing", NS)
         if timing is None:
             return False
 
-        for ctn in timing.findall(".//p:cTn", NS):
-            dur_str = ctn.attrib.get("dur", "")
-            if dur_str.isdigit():
-                dur_val = int(dur_str)
-                # Clamp sluggish 600..2500ms entrance/path motions to max_dur
-                if 1 < dur_val <= 2500 and dur_val > args.max_dur:
-                    ctn.attrib["dur"] = str(args.max_dur)
-                    modified = True
-                # Apply smooth deceleration when linear (no accel/decel set) on motion/effect nodes
-                if dur_val >= 150 and "accel" not in ctn.attrib and "decel" not in ctn.attrib:
-                    ctn.attrib["accel"] = str(args.accel)
-                    ctn.attrib["decel"] = str(args.decel)
-                    modified = True
+        # Only adjust leaf behavior <p:cBhvr>/<p:cTn> nodes (never container <p:par>/<p:seq> or instant <p:set>)
+        for bp in behavior_parents:
+            for ctn in timing.findall(f".//{bp}/p:cBhvr/p:cTn", NS):
+                dur_str = ctn.attrib.get("dur", "")
+                if dur_str.isdigit():
+                    dur_val = int(dur_str)
+                    if 1 < dur_val <= 2500 and dur_val > args.max_dur:
+                        ctn.attrib["dur"] = str(args.max_dur)
+                        modified = True
+                    if dur_val >= 150 and "accel" not in ctn.attrib and "decel" not in ctn.attrib:
+                        ctn.attrib["accel"] = str(args.accel)
+                        ctn.attrib["decel"] = str(args.decel)
+                        modified = True
 
-        # Check orphaned targets warning
         for tgt in timing.findall(".//p:spTgt", NS):
             spid = tgt.attrib.get("spid", "")
             if spid and spid not in shapes:
@@ -341,7 +397,8 @@ def cmd_pack_copilot_skill(args: argparse.Namespace) -> int:
             f"Packaging inside '{fm_name}/' so Copilot in PowerPoint recognizes it."
         )
 
-    unsupported_exts = {".pptx", ".potx", ".docx", ".pdf"}
+    # Microsoft official spec: images (PNG/JPG/etc.), PDFs, Office binaries, and nested ZIPs are unsupported in skill ZIP uploads
+    unsupported_exts = {".pptx", ".potx", ".docx", ".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".zip"}
     out_zip = Path(args.output) if args.output else Path(f"{fm_name}.zip")
     out_zip.parent.mkdir(parents=True, exist_ok=True)
 
@@ -352,7 +409,7 @@ def cmd_pack_copilot_skill(args: argparse.Namespace) -> int:
                 continue
             if file_path.suffix.lower() in unsupported_exts:
                 print(
-                    f"WARN: skipping '{file_path.name}' (Copilot in PowerPoint cannot read {file_path.suffix} inside skill folders)",
+                    f"WARN: skipping '{file_path.name}' ({file_path.suffix} is unsupported in Copilot in PowerPoint skill ZIP uploads)",
                     file=sys.stderr,
                 )
                 continue

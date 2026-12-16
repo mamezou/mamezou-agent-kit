@@ -7,7 +7,6 @@
 """
 
 import argparse
-import os
 import platform
 import shutil
 import subprocess
@@ -62,7 +61,6 @@ def extract_shape_lines(root: ET.Element, skip_notes_chrome: bool = False) -> li
         if ph_type in ("sldNum", "ftr", "dt", "hdr", "sldImg"):
             continue
 
-        # Sort title first, then top-to-bottom, left-to-right
         priority = 0 if ph_type in ("title", "ctrTitle") else (1 if ph_type == "subTitle" else 2)
         y_pos = 0
         x_pos = 0
@@ -83,7 +81,6 @@ def extract_shape_lines(root: ET.Element, skip_notes_chrome: bool = False) -> li
             sort_key = priority * 100_000_000 + y_pos * 10 + (x_pos // 100_000)
             items.append((sort_key, len(items), "\n".join(lines)))
 
-    # Also extract table cells
     for gf in root.findall(".//p:graphicFrame", NS):
         cell_texts: list[str] = []
         for tc in gf.findall(".//a:tc", NS):
@@ -102,7 +99,7 @@ def write_precheck_text(pptx_path: Path, out_txt: Path) -> int:
     blocks: list[str] = []
     with zipfile.ZipFile(pptx_path, "r") as zf:
         slides = ordered_slides(zf)
-        for idx, (spath, npath) in enumerate(slides, 1):
+        for _, (spath, npath) in enumerate(slides, 1):
             sroot = ET.fromstring(zf.read(spath))
             lines = extract_shape_lines(sroot)
             if npath and npath in zf.namelist():
@@ -163,8 +160,8 @@ def export_pngs_libreoffice(pptx_path: Path, out_dir: Path) -> bool:
         return False
 
     if not pdftoppm:
-        print(f"INFO: exported PDF to {pdf_path} (install pdftoppm for per-slide PNGs).", file=sys.stderr)
-        return True
+        print(f"ERROR: exported PDF to {pdf_path}, but pdftoppm is missing so PNG slides could not be rendered.", file=sys.stderr)
+        return False
 
     res2 = subprocess.run(
         [pdftoppm, "-png", "-r", "150", str(pdf_path), str(out_dir / "slide")],
@@ -177,7 +174,7 @@ def export_pngs_libreoffice(pptx_path: Path, out_dir: Path) -> bool:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Render .pptx slides to PNG and extract plain text for precheck")
     parser.add_argument("input", help="Input .pptx file")
-    parser.add_argument("--out-dir", required=True, help="Output directory for PNGs and slides_text.txt")
+    parser.add_argument("--out-dir", required=True, help="Output directory for PNGs and slides-precheck.txt")
     parser.add_argument("--text-only", action="store_true", help="Extract text only without rendering PNGs")
     parser.add_argument("--width", type=int, default=1920, help="PNG width on Windows PowerPoint export (default: 1920)")
     parser.add_argument("--height", type=int, default=1080, help="PNG height on Windows PowerPoint export (default: 1080)")
@@ -198,6 +195,9 @@ def main() -> int:
     if args.text_only:
         return 0
 
+    for old_png in list(out_dir.glob("slide_*.png")) + list(out_dir.glob("slide-*.png")):
+        old_png.unlink(missing_ok=True)
+
     rendered = False
     if platform.system() == "Windows":
         rendered = export_pngs_windows_com(pptx_path, out_dir, args.width, args.height)
@@ -205,11 +205,17 @@ def main() -> int:
         rendered = export_pngs_libreoffice(pptx_path, out_dir)
 
     if rendered:
-        pngs = sorted(out_dir.glob("slide*.png"))
-        print(f"Rendered {len(pngs)} slide image(s) in {out_dir}")
-        return 0
+        pngs = sorted(set(out_dir.glob("slide_*.png")) | set(out_dir.glob("slide-*.png")))
+        if len(pngs) == slide_count:
+            print(f"Rendered {len(pngs)} slide image(s) in {out_dir}")
+            return 0
+        print(
+            f"ERROR: expected {slide_count} rendered PNG(s) in {out_dir}, but found {len(pngs)}.",
+            file=sys.stderr,
+        )
+        return 1
 
-    print("ERROR: could not render slide images (neither PowerPoint COM nor LibreOffice succeeded).", file=sys.stderr)
+    print("ERROR: could not render slide images (neither PowerPoint COM nor LibreOffice+pdftoppm succeeded).", file=sys.stderr)
     return 1
 
 
