@@ -7,6 +7,6 @@
   },
   "homepage": "https://github.com/mamezou/mamezou-claude-plugins",
   "repository": "https://github.com/mamezou/mamezou-claude-plugins",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "keywords": ["powerpoint", "pptx", "presentation", "morph", "animation", "copilot", "japanese"]
 }

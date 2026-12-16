@@ -119,4 +119,4 @@ bash plugins/harness-ja/tests/run.sh
 
 ## ライセンス
 
-MIT License。`LICENSE` を参照。
+Apache License 2.0。`LICENSE` を参照。

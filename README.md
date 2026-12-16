@@ -37,4 +37,4 @@ harness-ja の導入後、利用者は利用側プロジェクトで `/harness-j
 
 ## ライセンス
 
-MIT
+Apache-2.0

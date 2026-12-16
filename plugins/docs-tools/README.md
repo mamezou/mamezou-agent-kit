@@ -68,4 +68,4 @@ harness-ja プラグインは任意の併用先。併用すると、送付文面
 
 ## ライセンス
 
-MIT License。`LICENSE` を参照。
+Apache License 2.0。`LICENSE` を参照。

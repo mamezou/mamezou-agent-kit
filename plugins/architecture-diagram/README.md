@@ -84,4 +84,4 @@ bash plugins/architecture-diagram/scripts/export-png.sh <図の .drawio>
 
 ## ライセンス
 
-MIT License。`LICENSE` を参照。
+Apache License 2.0。`LICENSE` を参照。

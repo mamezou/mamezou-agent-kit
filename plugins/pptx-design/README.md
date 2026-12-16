@@ -49,4 +49,4 @@ cp -r mamezou-claude-plugins/plugins/pptx-design ~/.claude/skills/pptx-design
 
 ## ライセンス
 
-MIT License。`LICENSE` を参照。
+Apache License 2.0。`LICENSE` を参照。
