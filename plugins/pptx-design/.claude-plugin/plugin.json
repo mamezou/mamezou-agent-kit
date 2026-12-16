@@ -1,0 +1,12 @@
+{
+  "name": "pptx-design",
+  "version": "0.1.0",
+  "description": "視線を迷わせない PowerPoint スライドとモーションを作るための Skill。変形ズーム、微小距離アニメーション、見せる資料から配る資料への変換、Copilot in PowerPoint 用カスタムスキル出力に対応",
+  "author": {
+    "name": "mamezou"
+  },
+  "homepage": "https://github.com/mamezou/mamezou-claude-plugins",
+  "repository": "https://github.com/mamezou/mamezou-claude-plugins",
+  "license": "MIT",
+  "keywords": ["powerpoint", "pptx", "presentation", "morph", "animation", "copilot", "japanese"]
+}
