@@ -14,8 +14,8 @@
 Claude Code では、marketplace から導入する。Claude Code を起動し、次の 2 行を実行する。
 
 ```
-/plugin marketplace add mamezou/mamezou-claude-plugins
-/plugin install pptx-design@mamezou-claude-plugins
+/plugin marketplace add mamezou/mamezou-agent-kit
+/plugin install pptx-design@mamezou-agent-kit
 ```
 
 「スライドを作って」「PowerPoint」「パワポ」「変形」「動くスライド」「配る資料に変換」「Copilotでスライド」を含む依頼で読み込まれる。
@@ -25,8 +25,8 @@ Claude Code では、marketplace から導入する。Claude Code を起動し�
 `plugins/pptx-design/` を skills ディレクトリへ置く。
 
 ```sh
-git clone https://github.com/mamezou/mamezou-claude-plugins
-cp -r mamezou-claude-plugins/plugins/pptx-design ~/.claude/skills/pptx-design
+git clone https://github.com/mamezou/mamezou-agent-kit
+cp -r mamezou-agent-kit/plugins/pptx-design ~/.claude/skills/pptx-design
 ```
 
 ## 中身

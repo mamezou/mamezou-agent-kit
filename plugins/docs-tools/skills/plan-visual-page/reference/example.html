@@ -1,28 +1,36 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>店舗データ送信先の事前検証</title>
-<!-- plan-visual-page の参考例。依頼者に評価されたページの構成と部品を使い、題材を架空のものにした例。
-     節の並びは SKILL.md の「ページの構成」の 1〜7 と同じ。公開時に doctype・head・body が付くため、この形のまま書く。 -->
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&family=JetBrains+Mono:wght@400&display=swap">
+<!-- plan-visual-page の完成見本。題材は架空のもの。
+     外部通信なしでそのままブラウザで開けるスタンドアロン HTML5 文書。
+     節の並びは SKILL.md の「ページの構成」の 1〜7 と同じ。 -->
 <style>
+  *, *::before, *::after { box-sizing: border-box; }
+
   :root {
     --bg: #F4F6F9;
     --surface: #FFFFFF;
     --ink: #17202C;
-    --muted: #5A6475;
-    --line: #D6DDE7;
+    --muted: #525D6E;
+    --line: #D4DCE6;
     --accent: #0E6E8C;
-    --accent-soft: #E3F0F5;
-    --ok: #2B7A4B;
+    --accent-soft: #E5F1F6;
+    --ok: #236B40;
     --ok-soft: #E4F2EA;
     --ng: #B3261E;
     --ng-soft: #FBE9E7;
-    --warn: #8A5D00;
+    --warn: #845600;
     --warn-soft: #FBF1DC;
-    --night: #3D4A8C;
-    --night-soft: #E8EAF6;
+    --night: #3A4684;
+    --night-soft: #E9EBF7;
+    --actor-bg: #EEF2F6;
+    --actor-ink: #334155;
     color-scheme: light;
   }
+
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
       --bg: #0F141B;
@@ -40,9 +48,12 @@
       --warn-soft: #3A2E12;
       --night: #A9B3F0;
       --night-soft: #1F2440;
+      --actor-bg: #1F2836;
+      --actor-ink: #CBD5E1;
       color-scheme: dark;
     }
   }
+
   :root[data-theme="dark"] {
     --bg: #0F141B;
     --surface: #161D27;
@@ -59,135 +70,348 @@
     --warn-soft: #3A2E12;
     --night: #A9B3F0;
     --night-soft: #1F2440;
+    --actor-bg: #1F2836;
+    --actor-ink: #CBD5E1;
     color-scheme: dark;
   }
 
   body {
+    margin: 0;
     background: var(--bg);
     color: var(--ink);
-    font-family: "BIZ UDPGothic", "Hiragino Sans", "Yu Gothic", "Noto Sans JP", sans-serif;
+    font-family: "BIZ UDPGothic", "Hiragino Sans", "Yu Gothic", "Meiryo", "Noto Sans CJK JP", sans-serif;
     font-size: 15px;
     line-height: 1.8;
+    overflow-wrap: break-word;
   }
+
   .wrap {
     max-width: 960px;
     margin: 0 auto;
     padding-inline: 16px;
     padding-block: 28px 56px;
     display: grid;
-    gap: 28px;
+    gap: 32px;
   }
+
   h1, h2, h3 { text-wrap: balance; line-height: 1.4; margin: 0; }
-  h1 { font-size: 26px; }
-  h2 { font-size: 19px; padding-bottom: 6px; border-bottom: 2px solid var(--line); }
+  h1 { font-size: clamp(21px, 3vw, 26px); }
+  h2 { font-size: 19px; padding-bottom: 6px; border-bottom: 1.5px solid var(--line); }
   h3 { font-size: 15px; }
   p { margin: 0; }
-  code, .mono { font-family: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace; font-size: 13px; }
+  code, .mono {
+    font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, "BIZ UDGothic", monospace;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
 
   section { display: grid; gap: 14px; }
   .lead { color: var(--muted); max-width: 65ch; }
+  .muted { color: var(--muted); }
+  .small { font-size: 12px; }
 
   /* 見出しまわり */
   .top { display: grid; gap: 12px; }
-  .eyebrow { font-size: 12px; letter-spacing: .08em; color: var(--accent); font-weight: 700; }
+  .eyebrow { font-size: 12px; letter-spacing: .06em; color: var(--accent); font-weight: 700; }
   .facts { display: flex; flex-wrap: wrap; gap: 8px; }
-  .fact { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; font-size: 13px; }
+  .fact {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 5px 12px;
+    font-size: 13px;
+  }
   .fact b { font-size: 14px; }
 
-  /* 状態のチップ */
-  .chip { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; border-radius: 999px; padding: 1px 10px; white-space: nowrap; }
+  /* チップ: 実施者は無彩色、状態は意味色 */
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    font-weight: 700;
+    border-radius: 999px;
+    padding: 1px 10px;
+    border: 1px solid transparent;
+    max-width: 100%;
+  }
+  .chip.actor { background: var(--actor-bg); color: var(--actor-ink); border-color: var(--line); }
   .chip.done { background: var(--ok-soft); color: var(--ok); }
   .chip.todo { background: var(--warn-soft); color: var(--warn); }
-  .chip.claude { background: var(--accent-soft); color: var(--accent); }
-  .chip.person { background: var(--warn-soft); color: var(--warn); }
   .chip.go { background: var(--ng-soft); color: var(--ng); }
   .chip.night { background: var(--night-soft); color: var(--night); }
 
-  .ask { background: var(--surface); border: 2px solid var(--accent); border-radius: 8px; padding: 14px 16px; display: grid; gap: 8px; }
-  .ask ol { margin: 0; padding-left: 1.4em; display: grid; gap: 4px; }
+  /* 確認していただきたいこと(太枠はこの節だけに限定) */
+  .ask {
+    background: var(--surface);
+    border: 2px solid var(--accent);
+    border-radius: 10px;
+    padding: 16px 18px;
+    display: grid;
+    gap: 12px;
+  }
+  .ask h2 { border-bottom: 0; padding-bottom: 0; color: var(--accent); font-size: 18px; }
+  .ask-grid { display: grid; gap: 10px; }
+  .ask-block { display: grid; gap: 4px; }
+  .ask-block h3 { font-size: 13px; color: var(--muted); }
+  .ask ol, .ask ul { margin: 0; padding-left: 1.4em; display: grid; gap: 4px; }
 
-  /* 経路の図 */
-  .route { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px; display: grid; gap: 12px; }
+  /* 経路の図: 分岐・バイパスはインラインSVG、直線経路は可変長Flexbox */
+  .route {
+    margin: 0;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 16px;
+    display: grid;
+    gap: 12px;
+  }
   .route-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 12px; }
-  .route-head .tag { font-size: 12px; font-weight: 700; border-radius: 4px; padding: 0 8px; }
-  .tag.ng { background: var(--ng-soft); color: var(--ng); }
-  .tag.ok { background: var(--ok-soft); color: var(--ok); }
-  .flow { display: grid; grid-template-columns: repeat(7, auto); align-items: center; justify-content: start; gap: 6px; overflow-x: auto; }
-  .node { border: 1.5px solid var(--line); border-radius: 6px; padding: 6px 10px; background: var(--bg); min-width: 96px; display: grid; }
+  .tag {
+    font-size: 12px;
+    font-weight: 700;
+    border-radius: 4px;
+    padding: 1px 8px;
+    border: 1px solid var(--line);
+  }
+  .tag.current { background: var(--bg); color: var(--ink); }
+  .tag.plan { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+
+  .diagram-svg { width: 100%; height: auto; display: block; }
+
+  .flow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .node {
+    border: 1.5px solid var(--line);
+    border-radius: 6px;
+    padding: 8px 12px;
+    background: var(--bg);
+    min-width: 120px;
+    display: grid;
+    gap: 2px;
+  }
   .node .k { font-size: 11px; color: var(--muted); letter-spacing: .04em; }
   .node .v { font-size: 13px; font-weight: 700; }
-  .node.home { border-color: var(--accent); } /* 今回用意するものを強調する */
-  .arrow { width: 40px; height: 2px; position: relative; }
-  .arrow::after { content: ""; position: absolute; right: -1px; top: -4px; border-left: 8px solid currentColor; border-top: 5px solid transparent; border-bottom: 5px solid transparent; }
-  .arrow.ok { background: var(--ok); color: var(--ok); }
-  .arrow.ng { background: repeating-linear-gradient(90deg, var(--ng) 0 6px, transparent 6px 10px); color: var(--ng); }
-  .flow .note { font-size: 12px; color: var(--muted); grid-column: 1 / -1; }
-  .bypass { display: grid; grid-template-columns: auto auto auto; align-items: center; justify-content: start; gap: 6px; }
-  .bypass .arrow { width: 120px; }
-  .bypass-label { font-size: 12px; color: var(--ng); font-weight: 700; }
-  .route p.why { font-size: 13px; color: var(--muted); }
+  .node.focus { border-color: var(--accent); background: var(--accent-soft); }
+
+  .arrow {
+    width: 36px;
+    height: 2px;
+    background: var(--accent);
+    color: var(--accent);
+    position: relative;
+    flex-shrink: 0;
+  }
+  .arrow::after {
+    content: "";
+    position: absolute;
+    right: -1px;
+    top: -4px;
+    border-left: 8px solid currentColor;
+    border-top: 5px solid transparent;
+    border-bottom: 5px solid transparent;
+  }
+  .route figcaption { font-size: 13px; color: var(--muted); display: grid; gap: 4px; }
+  .route figcaption strong { color: var(--ink); }
+
   @media (max-width: 640px) {
-    .flow, .bypass { grid-template-columns: 1fr; justify-items: start; }
+    .flow { flex-direction: column; align-items: stretch; }
     .arrow { width: 2px; height: 22px; margin-left: 24px; }
-    .arrow::after { right: -4px; top: auto; bottom: -1px; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 8px solid currentColor; border-bottom: 0; }
-    .arrow.ng { background: repeating-linear-gradient(180deg, var(--ng) 0 6px, transparent 6px 10px); }
-    .bypass .arrow { width: 2px; height: 40px; }
+    .arrow::after {
+      right: -4px;
+      top: auto;
+      bottom: -1px;
+      border-left: 5px solid transparent;
+      border-right: 5px solid transparent;
+      border-top: 8px solid currentColor;
+      border-bottom: 0;
+    }
   }
 
   /* 順番 */
   .order { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: stretch; }
-  .order .step { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; display: grid; gap: 4px; }
+  .order .step {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 12px 14px;
+    display: grid;
+    gap: 4px;
+    align-content: start;
+  }
   .order .step .n { font-size: 12px; color: var(--muted); font-weight: 700; }
   .order .then { align-self: center; font-size: 20px; color: var(--muted); }
-  .reasons { margin: 0; padding-left: 1.2em; color: var(--muted); font-size: 13px; }
+  .reasons { margin: 0; padding-left: 1.2em; color: var(--muted); font-size: 13px; display: grid; gap: 4px; }
   @media (max-width: 640px) {
     .order { grid-template-columns: 1fr; }
     .order .then { justify-self: center; transform: rotate(90deg); }
   }
 
-  /* 日程 */
+  /* 日程: 全行の左右パディングを揃えて夜間の行のズレを防ぐ */
   .timeline { display: grid; gap: 0; }
-  .day { display: grid; grid-template-columns: 112px 1fr; gap: 14px; padding-block: 12px; border-top: 1px solid var(--line); }
+  .day {
+    display: grid;
+    grid-template-columns: 118px 1fr;
+    gap: 14px;
+    padding: 12px 10px;
+    border-top: 1px solid var(--line);
+  }
   .day:last-child { border-bottom: 1px solid var(--line); }
+  .day.night {
+    background: var(--night-soft);
+    border-radius: 6px;
+    border-top-color: transparent;
+  }
+  .day.night + .day { border-top-color: transparent; }
   .date { font-weight: 700; font-variant-numeric: tabular-nums; }
   .date small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
   .tasks { display: grid; gap: 8px; }
   .task { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; align-items: start; }
-  .task .no { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; padding-top: 2px; min-width: 3.2em; }
+  .task .no {
+    font-size: 12px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    padding-top: 2px;
+    min-width: 3.6em;
+  }
   .task .body { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
   .task.done .body > span:first-child { color: var(--muted); text-decoration: line-through; }
-  .day.night { background: var(--night-soft); border-radius: 6px; padding-inline: 10px; border-top-color: transparent; }
   @media (max-width: 640px) {
     .day { grid-template-columns: 1fr; gap: 6px; }
   }
 
   /* 表 */
-  .table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+  .table-wrap {
+    overflow-x: auto;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
   table { border-collapse: collapse; width: 100%; font-size: 14px; }
-  th, td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--line); }
-  tr:last-child td { border-bottom: 0; }
-  th { font-size: 12px; color: var(--muted); font-weight: 700; letter-spacing: .04em; background: var(--bg); }
-  td.k { font-weight: 700; white-space: nowrap; }
+  caption {
+    text-align: left;
+    font-size: 12px;
+    color: var(--muted);
+    padding: 10px 12px 6px;
+  }
+  th, td {
+    text-align: left;
+    vertical-align: top;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  tr:last-child th, tr:last-child td { border-bottom: 0; }
+  thead th {
+    font-size: 12px;
+    color: var(--muted);
+    font-weight: 700;
+    letter-spacing: .04em;
+    background: var(--bg);
+  }
+  tbody th[scope="row"] { font-weight: 700; min-width: 7.5em; }
 
+  /* 2カラム・パネル */
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
   @media (max-width: 720px) { .two { grid-template-columns: 1fr; } }
-  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; display: grid; gap: 8px; align-content: start; }
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 14px 16px;
+    display: grid;
+    gap: 8px;
+    align-content: start;
+  }
   .panel ul { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; }
-  .muted { color: var(--muted); }
-  .unknown { font-size: 12px; font-weight: 700; color: var(--warn); }
+  .unknown {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--warn);
+    background: var(--warn-soft);
+    border-radius: 4px;
+    padding: 0 6px;
+  }
 
-  .verdict { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-  .verdict .v { border-radius: 8px; padding: 12px 14px; display: grid; gap: 4px; }
-  .verdict .v.ok { background: var(--ok-soft); }
-  .verdict .v.mid { background: var(--warn-soft); }
-  .verdict .v.ng { background: var(--ng-soft); }
-  .verdict .v b { font-size: 13px; }
-  @media (max-width: 720px) { .verdict { grid-template-columns: 1fr; } }
+  /* 判定結果ごとの次の動き: 過剰なカード装飾を避け、罫線ベースの定義リストで静かに並べる */
+  .verdict {
+    margin: 0;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    display: grid;
+  }
+  .verdict-row {
+    display: grid;
+    grid-template-columns: 15em 1fr;
+    gap: 8px 16px;
+    padding: 10px 14px;
+    border-top: 1px solid var(--line);
+    align-items: baseline;
+  }
+  .verdict-row:first-child { border-top: 0; }
+  .verdict-row dt {
+    font-size: 13px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .verdict-row dt::before {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: var(--muted);
+  }
+  .verdict-row.ok dt::before { background: var(--ok); }
+  .verdict-row.mid dt::before { background: var(--warn); }
+  .verdict-row.ng dt::before { background: var(--ng); }
+  .verdict-row dd { margin: 0; font-size: 14px; }
+  @media (max-width: 640px) {
+    .verdict-row { grid-template-columns: 1fr; gap: 2px; }
+  }
 
-  footer { font-size: 12px; color: var(--muted); }
+  footer { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 12px; }
+
+  /* 印刷用 CSS(reference/print.css と同内容) */
+  @page { size: A4; margin: 10mm; }
+  @media print {
+    :root, :root[data-theme="dark"] {
+      --bg: #FFFFFF;
+      --surface: #FFFFFF;
+      --ink: #111827;
+      --muted: #4B5563;
+      --line: #CBD5E1;
+      --accent: #0E6E8C;
+      --accent-soft: #EEF6F9;
+      --ok: #236B40;
+      --ok-soft: #EDF7F1;
+      --ng: #B3261E;
+      --ng-soft: #FDF0EF;
+      --warn: #845600;
+      --warn-soft: #FDF6E7;
+      --night: #3A4684;
+      --night-soft: #F1F2FA;
+      --actor-bg: #F3F4F6;
+      --actor-ink: #1F2937;
+      color-scheme: light;
+    }
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    body { background: #FFFFFF; font-size: 13px; line-height: 1.65; }
+    .wrap { max-width: none; padding: 0; gap: 20px; }
+    .share, .no-print { display: none !important; }
+    h2, h3 { break-after: avoid; }
+    .route, .step, .day, .verdict-row, tr, .ask { break-inside: avoid; }
+  }
 </style>
-
-<div class="wrap">
+</head>
+<body>
+<main class="wrap">
 
   <header class="top">
     <span class="eyebrow">店舗データの送信経路 / 事前検証の計画</span>
@@ -201,8 +425,8 @@
   </header>
 
   <!-- 1. 前提: 何のための作業か、今どうなっていて何が困るのか -->
-  <section>
-    <h2>前提: なぜこの検証をするのか</h2>
+  <section aria-labelledby="sec-premise">
+    <h2 id="sec-premise">前提: なぜこの検証をするのか</h2>
     <div class="two">
       <div class="panel">
         <h3>何のための作業か</h3>
@@ -223,68 +447,106 @@
     <p class="lead">そこで、本番の切り替えの前に、在庫データも中継サーバーを通るかを検証用の端末で確かめます。結果で切り替えの手順と日程を確定し、担当者Cへ連絡します。担当者Cには「事前検証の後に確定する」と伝えてあります。</p>
   </section>
 
-  <!-- 2. 確認していただきたいこと: 番号付きの問いと、済・未の状態のチップ -->
-  <div class="ask">
-    <h3>確認していただきたいこと</h3>
-    <ol>
-      <li>この計画で進めてよいか</li>
-      <li>よければ、共有ページの「集計サーバーの切り替え」の下に起票します</li>
-      <li>起票の後に、手順1(店舗端末の設定と戻しの手順書づくり)を始めます</li>
-    </ol>
+  <!-- 2. 確認していただきたいこと: 判断してほしい問いと、承認後の動きを分ける -->
+  <section class="ask" aria-labelledby="sec-ask">
+    <h2 id="sec-ask">確認していただきたいこと</h2>
+    <div class="ask-grid">
+      <div class="ask-block">
+        <h3>判断してほしいこと</h3>
+        <ol>
+          <li>この事前検証の計画(日程・手順・判定基準)で進めてよいか</li>
+        </ol>
+      </div>
+      <div class="ask-block">
+        <h3>承認後に進めること</h3>
+        <ul>
+          <li>共有ページの「集計サーバーの切り替え」の下に起票する</li>
+          <li>手順1(店舗端末の設定と戻しの手順書づくり)を始める</li>
+        </ul>
+      </div>
+    </div>
     <div class="facts">
       <span class="chip done">済 担当者Bの了承 11/16</span>
       <span class="chip done">済 計画書の改訂 11/16</span>
       <span class="chip todo">未 担当者Aの確認</span>
       <span class="chip todo">未 共有ページへの起票</span>
     </div>
-  </div>
+  </section>
 
-  <!-- 3. 仕組みの図: 今の状態と変えた後を並べ、データの流れを矢印で示す -->
-  <section>
-    <h2>データの経路: なぜ今のままでは確かめられないか</h2>
+  <!-- 3. 仕組みの図: 分岐・バイパスがある図はインラインSVG、直線経路は可変長Flexbox -->
+  <section aria-labelledby="sec-route">
+    <h2 id="sec-route">データの経路: なぜ今のままでは確かめられないか</h2>
 
-    <div class="route">
+    <figure class="route">
       <div class="route-head">
-        <span class="tag ng">今の店舗端末の設定</span>
-        <span class="muted">売上データだけが、中継サーバーを通る</span>
+        <span class="tag current">今の店舗端末の設定</span>
+        <span class="muted">売上データだけが中継サーバーを通り、在庫データは直接送られている</span>
       </div>
-      <div class="flow">
-        <div class="node"><span class="k">端末</span><span class="v">店舗のレジ・在庫端末</span></div>
-        <div class="arrow ok" aria-hidden="true"></div>
-        <div class="node home"><span class="k">中継サーバー</span><span class="v mono">relay.example.com</span></div>
-        <div class="arrow ok" aria-hidden="true"></div>
-        <div class="node"><span class="k">集計サーバー</span><span class="v">旧</span></div>
-      </div>
-      <div class="bypass">
-        <div class="node"><span class="k">端末</span><span class="v">店舗のレジ・在庫端末</span></div>
-        <div class="arrow ng" aria-hidden="true"></div>
-        <div class="node"><span class="k">集計サーバー</span><span class="v mono">stock-old.example.com</span></div>
-      </div>
-      <p class="bypass-label">在庫データは、中継サーバーを通らずに旧集計サーバーへ直接送られる</p>
-      <p class="why">理由: 店舗端末の設定で、在庫データの宛先が <code>stock-old.example.com</code> に固定されているため。</p>
-    </div>
+      <svg class="diagram-svg" viewBox="0 0 760 176" role="img" aria-label="今の店舗端末の設定の経路図。売上データは店舗端末から中継サーバーを経由して旧集計サーバーへ届く。在庫データは中継サーバーを通らず旧集計サーバーへ直接送られている。">
+        <defs>
+          <marker id="arr-solid" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M0,1 L9,5 L0,9 z" fill="var(--accent)"/>
+          </marker>
+          <marker id="arr-dash" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M0,1 L9,5 L0,9 z" fill="var(--ng)"/>
+          </marker>
+        </defs>
 
-    <div class="route">
+        <!-- ノード: 端末 -->
+        <rect x="8" y="24" width="192" height="64" rx="6" fill="var(--bg)" stroke="var(--line)" stroke-width="1.5"/>
+        <text x="22" y="46" font-size="11" fill="var(--muted)">端末</text>
+        <text x="22" y="68" font-size="13" font-weight="700" fill="var(--ink)">店舗のレジ・在庫端末</text>
+
+        <!-- ノード: 中継サーバー -->
+        <rect x="284" y="24" width="192" height="64" rx="6" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5"/>
+        <text x="298" y="46" font-size="11" fill="var(--muted)">中継サーバー</text>
+        <text x="298" y="68" font-size="13" font-weight="700" fill="var(--ink)">relay.example.com</text>
+
+        <!-- ノード: 旧集計サーバー -->
+        <rect x="560" y="24" width="192" height="64" rx="6" fill="var(--bg)" stroke="var(--line)" stroke-width="1.5"/>
+        <text x="574" y="46" font-size="11" fill="var(--muted)">旧集計サーバー</text>
+        <text x="574" y="68" font-size="13" font-weight="700" fill="var(--ink)">stock-old.example.com</text>
+
+        <!-- 上段: 売上データ(実線) -->
+        <line x1="200" y1="56" x2="278" y2="56" stroke="var(--accent)" stroke-width="2" marker-end="url(#arr-solid)"/>
+        <text x="242" y="46" text-anchor="middle" font-size="11" font-weight="700" fill="var(--accent)">売上</text>
+
+        <line x1="476" y1="56" x2="554" y2="56" stroke="var(--accent)" stroke-width="2" marker-end="url(#arr-solid)"/>
+        <text x="518" y="46" text-anchor="middle" font-size="11" font-weight="700" fill="var(--accent)">売上</text>
+
+        <!-- 下段: 在庫データ(中継サーバーをバイパスする破線) -->
+        <path d="M 104 88 L 104 136 L 656 136 L 656 94" fill="none" stroke="var(--ng)" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arr-dash)"/>
+        <rect x="230" y="122" width="300" height="26" rx="4" fill="var(--ng-soft)"/>
+        <text x="380" y="139" text-anchor="middle" font-size="12" font-weight="700" fill="var(--ng)">在庫データ(中継サーバーを通らず直接送信)</text>
+      </svg>
+      <figcaption>
+        <span><strong>経路の説明:</strong> 売上データは <code>relay.example.com</code> を経由して旧集計サーバーへ届きますが、在庫データは店舗端末の宛先が <code>stock-old.example.com</code> に固定されているため中継サーバーを通りません。</span>
+      </figcaption>
+    </figure>
+
+    <figure class="route">
       <div class="route-head">
-        <span class="tag ok">検証用の設定</span>
-        <span class="muted">すべてのデータが中継サーバーを通る</span>
+        <span class="tag plan">検証で確認する経路</span>
+        <span class="muted">検証用の2台で、在庫データも中継サーバー経由で stg へ届くかを確かめる</span>
       </div>
       <div class="flow">
         <div class="node"><span class="k">端末</span><span class="v">検証用の店舗端末2台</span></div>
-        <div class="arrow ok" aria-hidden="true"></div>
-        <div class="node home"><span class="k">中継サーバー</span><span class="v mono">relay.example.com</span></div>
-        <div class="arrow ok" aria-hidden="true"></div>
+        <div class="arrow" aria-hidden="true"></div>
+        <div class="node focus"><span class="k">中継サーバー</span><span class="v mono">relay.example.com</span></div>
+        <div class="arrow" aria-hidden="true"></div>
         <div class="node"><span class="k">集計サーバー</span><span class="v">新(stg)</span></div>
       </div>
-      <p class="why">変えるのは、検証用の店舗端末2台の設定1つと、中継サーバーの転送先1つだけ。在庫データの宛先を中継サーバーにし、中継サーバーの転送先に新しい集計サーバーの stg を足す。ほかの店舗端末は変えない。</p>
-    </div>
+      <figcaption>
+        <span><strong>変更する箇所:</strong> 検証用の店舗端末2台の在庫データ宛先を中継サーバーに変え、中継サーバーの転送先に新しい集計サーバーの stg を足します。ほかの店舗端末は変えません。</span>
+      </figcaption>
+    </figure>
 
     <p class="lead">中継サーバーは、受け取ったデータに店舗コードを付けて転送します。在庫データにも店舗コードが付くかを、今回の検証で合わせて確かめます。</p>
   </section>
 
   <!-- 4. 作業の順番と理由 -->
-  <section>
-    <h2>作業の順番</h2>
+  <section aria-labelledby="sec-order">
+    <h2 id="sec-order">作業の順番</h2>
     <div class="order">
       <div class="step">
         <span class="n">先</span>
@@ -304,12 +566,12 @@
     </ul>
   </section>
 
-  <!-- 5. 日程と実施者: 実施者のチップと、「GO が要る」「夜間」の印 -->
-  <section>
-    <h2>日程と実施者(案)</h2>
+  <!-- 5. 日程と実施者: 実施者は無彩色チップ、条件は意味色チップ -->
+  <section aria-labelledby="sec-schedule">
+    <h2 id="sec-schedule">日程と実施者(案)</h2>
     <div class="facts">
-      <span class="chip claude">Claude</span>
-      <span class="chip person">担当者A</span>
+      <span class="chip actor">担当者A</span>
+      <span class="chip actor">作業支援</span>
       <span class="chip go">GO が要る</span>
       <span class="chip night">夜間 22時〜翌6時</span>
     </div>
@@ -317,81 +579,100 @@
       <div class="day">
         <div class="date">11/16<small>月</small></div>
         <div class="tasks">
-          <div class="task done"><span class="no">—</span><div class="body"><span>計画書の改訂</span><span class="chip claude">Claude</span></div></div>
-          <div class="task"><span class="no">—</span><div class="body"><span>計画の確認と共有ページへの起票</span><span class="chip person">担当者A</span></div></div>
-          <div class="task"><span class="no">手順1</span><div class="body"><span>店舗端末の設定と戻しの手順書を作る</span><span class="chip claude">Claude</span></div></div>
+          <div class="task done"><span class="no">—</span><div class="body"><span>計画書の改訂</span><span class="chip done">済</span><span class="chip actor">作業支援</span></div></div>
+          <div class="task"><span class="no">—</span><div class="body"><span>計画の確認と共有ページへの起票</span><span class="chip actor">担当者A</span></div></div>
+          <div class="task"><span class="no">手順1</span><div class="body"><span>店舗端末の設定と戻しの手順書を作る</span><span class="chip actor">作業支援</span></div></div>
         </div>
       </div>
       <div class="day">
         <div class="date">11/17<small>火</small></div>
         <div class="tasks">
-          <div class="task"><span class="no">手順2</span><div class="body"><span>中継サーバーの転送先に、新しい集計サーバーの stg を足す</span><span class="chip claude">Claude</span><span class="chip go">GO が要る</span></div></div>
-          <div class="task"><span class="no">手順3</span><div class="body"><span>中継サーバーで、在庫データを受け付ける設定を足す</span><span class="chip person">担当者A</span></div></div>
-          <div class="task"><span class="no">手順4</span><div class="body"><span>今の店舗端末のまま、売上データが新しい集計サーバーに届くかを確かめる</span><span class="chip person">担当者A</span></div></div>
-          <div class="task"><span class="no">手順5</span><div class="body"><span>店舗端末の設定の差分を、担当者Bに見せる</span><span class="chip claude">Claude</span><span class="chip go">指示の後</span></div></div>
+          <div class="task"><span class="no">手順2</span><div class="body"><span>中継サーバーの転送先に、新しい集計サーバーの stg を足す</span><span class="chip actor">作業支援</span><span class="chip go">GO が要る</span></div></div>
+          <div class="task"><span class="no">手順3</span><div class="body"><span>中継サーバーで、在庫データを受け付ける設定を足す</span><span class="chip actor">担当者A</span></div></div>
+          <div class="task"><span class="no">手順4</span><div class="body"><span>今の店舗端末のまま、売上データが新しい集計サーバーに届くかを確かめる</span><span class="chip actor">担当者A</span></div></div>
+          <div class="task"><span class="no">手順5</span><div class="body"><span>店舗端末の設定の差分を、担当者Bに見せる</span><span class="chip actor">作業支援</span><span class="chip go">指示の後</span></div></div>
         </div>
       </div>
       <div class="day night">
         <div class="date">11/17 夜<small>22時〜翌6時</small></div>
         <div class="tasks">
-          <div class="task"><span class="no">手順6</span><div class="body"><span>検証用の2台の店舗端末の設定を変える</span><span class="chip claude">Claude</span><span class="chip go">GO が要る</span></div></div>
+          <div class="task"><span class="no">手順6</span><div class="body"><span>検証用の2台の店舗端末の設定を変える</span><span class="chip actor">作業支援</span><span class="chip go">GO が要る</span></div></div>
         </div>
       </div>
       <div class="day">
         <div class="date">11/18〜11/21<small>水〜土</small></div>
         <div class="tasks">
-          <div class="task"><span class="no">手順7</span><div class="body"><span>営業時間中の売上データと在庫データの到達を確かめる</span><span class="chip person">担当者A</span></div></div>
+          <div class="task"><span class="no">手順7</span><div class="body"><span>営業時間中の売上データと在庫データの到達を確かめる</span><span class="chip actor">担当者A</span></div></div>
         </div>
       </div>
       <div class="day night">
         <div class="date">11/21 夜<small>延びたら 11/22 夜</small></div>
         <div class="tasks">
-          <div class="task"><span class="no">手順8</span><div class="body"><span>検証用の2台を元の設定に戻す</span><span class="chip claude">Claude</span></div></div>
+          <div class="task"><span class="no">手順8a</span><div class="body"><span>検証用の2台を元の設定に戻す</span><span class="chip actor">作業支援</span></div></div>
         </div>
       </div>
       <div class="day">
         <div class="date">11/24<small>火</small></div>
         <div class="tasks">
-          <div class="task"><span class="no">手順8</span><div class="body"><span>中継サーバーの転送先を元に戻す</span><span class="chip person">担当者A</span></div></div>
-          <div class="task"><span class="no">手順9</span><div class="body"><span>結果を TODO に反映し、担当者Cへの連絡文面を作る(送付は担当者A)</span><span class="chip claude">Claude</span></div></div>
+          <div class="task"><span class="no">手順8b</span><div class="body"><span>中継サーバーの転送先を元に戻す</span><span class="chip actor">担当者A</span></div></div>
+          <div class="task"><span class="no">手順9</span><div class="body"><span>結果を TODO に反映し、担当者Cへの連絡文面を作る(送付は担当者A)</span><span class="chip actor">作業支援</span></div></div>
         </div>
       </div>
     </div>
   </section>
 
   <!-- 6. 判定: OK の目安の表と、結果ごとの次の動き -->
-  <section>
-    <h2>判定</h2>
+  <section aria-labelledby="sec-verdict">
+    <h2 id="sec-verdict">判定</h2>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>確かめること</th><th>OK の目安</th></tr></thead>
+        <caption>事前検証の確認項目と OK の目安</caption>
+        <thead>
+          <tr>
+            <th scope="col">確かめること</th>
+            <th scope="col">OK の目安</th>
+          </tr>
+        </thead>
         <tbody>
-          <tr><td class="k">売上データ</td><td>新しい集計サーバーの stg で、検証用の2台の売上件数が店舗端末の件数と一致する</td></tr>
-          <tr><td class="k">在庫データ</td><td>在庫データが中継サーバーを通り、新しい集計サーバーの stg に届く。旧集計サーバーには届かない</td></tr>
-          <tr><td class="k">店舗コード</td><td>中継サーバーが転送したデータに、店舗コードが付いている</td></tr>
-          <tr><td class="k">夜間の集計</td><td>夜間の集計処理が、検証用の2台のデータを含めて終わる</td></tr>
-          <tr><td class="k">再送</td><td>中継サーバーを10分止めても、再開の後にデータが再送され、欠けがない</td></tr>
+          <tr><th scope="row">売上データ</th><td>新しい集計サーバーの stg で、検証用の2台の売上件数が店舗端末の件数と一致する</td></tr>
+          <tr><th scope="row">在庫データ</th><td>在庫データが中継サーバーを通り、新しい集計サーバーの stg に届く。旧集計サーバーには届かない</td></tr>
+          <tr><th scope="row">店舗コード</th><td>中継サーバーが転送したデータに、店舗コードが付いている</td></tr>
+          <tr><th scope="row">夜間の集計</th><td>夜間の集計処理が、検証用の2台のデータを含めて終わる</td></tr>
+          <tr><th scope="row">再送</th><td>中継サーバーを10分止めても、再開の後にデータが再送され、欠けがない</td></tr>
         </tbody>
       </table>
     </div>
-    <div class="verdict">
-      <div class="v ok"><b>すべて OK</b><span>中継サーバー経由の方式で、本番の切り替えの手順を作る</span></div>
-      <div class="v mid"><b>再送だけ NG</b><span>店舗端末の再送の設定で補えるかを評価してから、方式を決める</span></div>
-      <div class="v ng"><b>在庫データが NG</b><span>方式を選び直し、日程を見直す</span></div>
-    </div>
+    <dl class="verdict">
+      <div class="verdict-row ok">
+        <dt>すべて OK</dt>
+        <dd>中継サーバー経由の方式で、本番の切り替えの手順を作る</dd>
+      </div>
+      <div class="verdict-row mid">
+        <dt>再送だけ NG</dt>
+        <dd>店舗端末の再送の設定で補えるかを評価してから、方式を決める</dd>
+      </div>
+      <div class="verdict-row ng">
+        <dt>在庫データが NG</dt>
+        <dd>方式を選び直し、日程を見直す</dd>
+      </div>
+      <div class="verdict-row ng">
+        <dt>売上・店舗コード・夜間集計が NG</dt>
+        <dd>原因を切り分ける。切り分け後の対応方針は <span class="unknown">対応未定</span></dd>
+      </div>
+    </dl>
   </section>
 
   <!-- 7. 決まっていることと影響、気をつけること -->
-  <section>
-    <h2>決まっていることと、店舗端末への影響</h2>
+  <section aria-labelledby="sec-impact">
+    <h2 id="sec-impact">決まっていることと、店舗端末への影響</h2>
     <div class="two">
       <div class="panel">
         <h3>決まっていること(11/16)</h3>
         <ul>
           <li>検証には、検証用の店舗端末2台だけを使う。営業中の店舗の端末は変えない</li>
           <li>中継サーバーの転送先には、新しい集計サーバーの stg をそのまま指定する</li>
-          <li>中継サーバーの管理画面での作業は担当者A。操作の手順は Claude が書く</li>
-          <li>店舗端末の管理者パスワードは、検証の当日に担当者Aが確かめる。Claude は値を見ない</li>
+          <li>中継サーバーの管理画面での作業は担当者A。操作の手順書は作業支援が書く</li>
+          <li>店舗端末の管理者パスワードは、検証の当日に担当者Aが確かめる。作業支援は値を見ない</li>
           <li>検証用の2台の利用は担当者Bの了承済み。条件は、設定の差分を見せることと、夜間に反映すること</li>
         </ul>
       </div>
@@ -407,8 +688,8 @@
     </div>
   </section>
 
-  <section>
-    <h2>中継サーバーで気をつけること</h2>
+  <section aria-labelledby="sec-caution">
+    <h2 id="sec-caution">中継サーバーで気をつけること</h2>
     <div class="panel">
       <ul>
         <li>転送先を足す前に、中継サーバーのディスクの空きを確かめる(転送が詰まると、受け取ったデータを一時的にためるため)</li>
@@ -419,4 +700,6 @@
   </section>
 
   <footer>元の計画書: 「店舗データの送信先の事前検証計画」(11/12 作成、11/16 改訂)。検証項目の定義は、以前に作った「中継サーバーの転送の検証計画」。</footer>
-</div>
+</main>
+</body>
+</html>

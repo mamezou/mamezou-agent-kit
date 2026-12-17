@@ -1,6 +1,6 @@
 {
-  "name": "mamezou-claude-plugins",
-  "description": "mamezou の Claude Code プラグイン集。クラウド運用の hook、構成図の Skill、PowerPoint スライド設計の Skill、文書作業のエージェントと Skill",
+  "name": "mamezou-agent-kit",
+  "description": "mamezou の AI エージェント向け Skill・エージェント・hook 集(Claude Code marketplace 互換)。クラウド運用の hook、構成図の Skill、PowerPoint スライド設計の Skill、文書作業のエージェントと Skill",
   "owner": {
     "name": "mamezou",
     "url": "https://github.com/mamezou"

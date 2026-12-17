@@ -1,6 +1,6 @@
-# mamezou-claude-plugins
+# mamezou-agent-kit
 
-mamezou が公開している Claude Code のプラグイン集です。利用者はこのリポジトリを marketplace として Claude Code に登録し、必要なプラグインだけをインストールします。
+mamezou が公開している AI エージェント向けの Skill・エージェント・hook 集です。SKILL.md 形式に対応する各種エージェントで利用でき、Claude Code ではこのリポジトリを marketplace として登録して必要なプラグインだけをインストールできます。
 
 | プラグイン | 種類 | 働き |
 |---|---|---|
@@ -16,11 +16,11 @@ hook は操作と応答を検査して止める道具、Skill は作業のとき
 Claude Code を起動し、次のコマンドを実行します。install は必要なプラグインの分だけ実行します。
 
 ```
-/plugin marketplace add mamezou/mamezou-claude-plugins
-/plugin install harness-ja@mamezou-claude-plugins
-/plugin install architecture-diagram@mamezou-claude-plugins
-/plugin install pptx-design@mamezou-claude-plugins
-/plugin install docs-tools@mamezou-claude-plugins
+/plugin marketplace add mamezou/mamezou-agent-kit
+/plugin install harness-ja@mamezou-agent-kit
+/plugin install architecture-diagram@mamezou-agent-kit
+/plugin install pptx-design@mamezou-agent-kit
+/plugin install docs-tools@mamezou-agent-kit
 ```
 
 harness-ja の導入後、利用者は利用側プロジェクトで `/harness-ja:harness-init` を実行します。

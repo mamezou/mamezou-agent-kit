@@ -1,0 +1,69 @@
+/* plan-visual-page 用の印刷・PDF 出力 CSS。
+   ページ生成時に <style> の末尾へ内包して使う。
+   余白は @page に一本化し、印刷時はライト配色を強制する。 */
+
+@page {
+  size: A4;
+  margin: 10mm;
+}
+
+@media print {
+  :root,
+  :root[data-theme="dark"] {
+    --bg: #FFFFFF;
+    --surface: #FFFFFF;
+    --ink: #111827;
+    --muted: #4B5563;
+    --line: #CBD5E1;
+    --accent: #0E6E8C;
+    --accent-soft: #EEF6F9;
+    --ok: #236B40;
+    --ok-soft: #EDF7F1;
+    --ng: #B3261E;
+    --ng-soft: #FDF0EF;
+    --warn: #845600;
+    --warn-soft: #FDF6E7;
+    --night: #3A4684;
+    --night-soft: #F1F2FA;
+    --actor-bg: #F3F4F6;
+    --actor-ink: #1F2937;
+    color-scheme: light;
+  }
+
+  * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  body {
+    background: #FFFFFF;
+    font-size: 13px;
+    line-height: 1.65;
+  }
+
+  .wrap {
+    max-width: none;
+    padding: 0;
+    gap: 20px;
+  }
+
+  .share,
+  .no-print {
+    display: none !important;
+  }
+
+  h2,
+  h3 {
+    break-after: avoid;
+  }
+
+  /* 長いパネル全体の改ページ禁止は大きな空白を生むため避け、短い単位で制御する */
+  .route,
+  .step,
+  .day,
+  .verdict-row,
+  tr,
+  .ask {
+    break-inside: avoid;
+  }
+}

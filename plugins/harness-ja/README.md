@@ -9,8 +9,8 @@ hook は JSON 出力や決まり文句で Claude を正すものではなく、�
 Claude Code では、marketplace から導入する。Claude Code を起動し、次の2行を実行する。
 
 ```
-/plugin marketplace add mamezou/mamezou-claude-plugins
-/plugin install harness-ja@mamezou-claude-plugins
+/plugin marketplace add mamezou/mamezou-agent-kit
+/plugin install harness-ja@mamezou-agent-kit
 ```
 
 導入後、利用側プロジェクトで `/harness-ja:harness-init` を実行し、

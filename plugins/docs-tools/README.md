@@ -13,8 +13,8 @@
 Claude Code では、marketplace から導入する。Claude Code を起動し、次の2行を実行する。
 
 ```
-/plugin marketplace add mamezou/mamezou-claude-plugins
-/plugin install docs-tools@mamezou-claude-plugins
+/plugin marketplace add mamezou/mamezou-agent-kit
+/plugin install docs-tools@mamezou-agent-kit
 ```
 
 Skill は `/docs-tools:send-draft` のように名前空間つきで呼ぶ。エージェントは
@@ -49,16 +49,15 @@ Skill は `/docs-tools:send-draft` のように名前空間つきで呼ぶ。エ
 | `skills/work-log/SKILL.md` | 当日の作業ログ `work-log-YYYYMMDD.md` の作成・追記。書式と定型の記録 (判断や文面の根拠になった実行の、実行した人・日時・場所・対象と範囲・原文・結果の要点・元の結果を含む) |
 | `skills/codex-review/SKILL.md` | 成果物のクロスレビューを Codex CLI へ依頼する手順。ハングを避ける実行形 |
 | `skills/gemini-review/SKILL.md` | 成果物のクロスレビューを Antigravity CLI (agy、Gemini) へ依頼する手順。資料の本文を指示文に入れ、道具を使わせずに講評を受け取る実行形 |
-| `skills/plan-visual-page/SKILL.md` | 計画書・手順書・方針の説明を、読み手がファイルを開かずに判断できる図のページ (claude.ai の Artifact) にする手順。共有用の PDF と投稿の本文をページに置く欄も作る |
-| `skills/plan-visual-page/reference/*` | 例のページ (`example.html`)、保存とコピーの欄の部品 (`share-box.html`)、PDF の書き出し (`export_pdf.py`) |
+| `skills/plan-visual-page/SKILL.md` | 計画書・手順書・方針の説明を、読み手がファイルを開かずに判断できるスタンドアロン HTML の図のページにする手順。明示依頼時に共有用 PDF・投稿文の下書き・外部公開(claude.ai Artifact 等)も扱う |
+| `skills/plan-visual-page/reference/*` | 完成見本 (`example.html`)、印刷用 CSS (`print.css`)、共有欄の部品 (`share-box.html`)、PDF 書き出し (`export_pdf.py`)、環境別公開アダプター (`adapters/claude-artifact.md`) |
 
 `skills/codex-review` は Codex CLI (`codex`) を別途インストールした環境で使う。対象ファイルの内容を
 OpenAI のサービスへ送るため、利用者が明示して呼んだときだけ使い、機密を含む成果物には使わない。
 `skills/gemini-review` も同じ扱いで、Antigravity CLI (`agy`) を別途インストールしてログインした環境で使う。
 `skills/doc-structure` の仕上げのレビューも、資料を外部のサービスへ送る。顧客の資料、未公開の設計の情報、秘密の値、
 個人の情報を含む資料は、外部の CLI に送ってよいと依頼者が決めているときだけ送る。CLI が無い環境では、レビューを行わずに進める。
-`skills/plan-visual-page` は、claude.ai の Artifact ツールが使える Claude Code で使う。共有用の PDF を書き出すときは、
-Python の playwright と Google Chrome が要る。
+`skills/plan-visual-page` は、外部通信なしのスタンドアロン HTML を既定の出力とし、環境を問わず使える。共有用の PDF を書き出すときは Python の playwright と Chromium または Google Chrome が要る。claude.ai Artifact へ公開するときだけ `reference/adapters/claude-artifact.md` を使う。
 `skills/session-recall` と、`skills/draft-precheck` のコードの出どころの表示と、`skills/doc-structure` の機械の検査は、python3 (標準ライブラリだけ) を使う。
 ほかの Skill とエージェントは追加のコマンドを必要としない。
 

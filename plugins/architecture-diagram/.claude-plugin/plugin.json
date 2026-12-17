@@ -5,8 +5,8 @@
   "author": {
     "name": "mamezou"
   },
-  "homepage": "https://github.com/mamezou/mamezou-claude-plugins",
-  "repository": "https://github.com/mamezou/mamezou-claude-plugins",
+  "homepage": "https://github.com/mamezou/mamezou-agent-kit",
+  "repository": "https://github.com/mamezou/mamezou-agent-kit",
   "license": "Apache-2.0",
   "keywords": ["diagram", "drawio", "aws", "azure", "onprem", "network", "japanese"]
 }
