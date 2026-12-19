@@ -56,7 +56,7 @@ Claude Code の会話の記録 (`~/.claude/projects/` 配下の JSONL) と `lib/
 | `skills/doc-structure/references/principles.md` | 12 の観点の詳細、スライドに足す決まり、出典 |
 | `skills/doc-structure/references/cross-review.md` | 仕上げに、別のモデルで動く CLI (Codex CLI、Antigravity CLI、Devin CLI) へ構成のレビューを頼む手順。送ってよい資料の確認、依頼文、実行、変更が無いことの確認、指摘の扱い、失敗したとき。Devin CLI の手順は、最後まで通った実績がまだ無い |
 | `skills/doc-structure/samples/decision-*.md` | 判断を求める資料の、直す前と直した後の見本。架空の題材 |
-| `skills/doc-structure/scripts/outline-check.py` | 書いた後の機械の検査。`outline-check.py <資料> --type <decision、record、runbook、explanation>` で単体でも実行できる。骨組み、冒頭の一覧と章の対応、見出し、章ごとの字数と表、同じ数値の重なり、手順書の要素を見る。止めない (終了コードは常に 0)。当たりは 1 件ずつ現物で判定する |
+| `skills/doc-structure/scripts/outline-check.py` | 書いた後の機械の検査。`outline-check.py <資料> --type <decision、record、runbook、explanation>` で単体でも実行できる。先頭の YAML frontmatter と `結論` 節にも対応し、骨組み、冒頭の一覧と章の対応、見出し、章ごとの字数と表、同じ数値の重なり、手順書の要素を見る。止めない (終了コードは常に 0)。当たりは 1 件ずつ現物で判定する |
 | `skills/draft-precheck/SKILL.md` | 送付前・公開前チェック。同梱スクリプトの機械検査、情報保護の確認、コードブロックの各行の出どころ確認を行い、用途別プロファイル (internal / external-message / deliverable / article) で検出の扱いを決める。`doc-review` は長文の正式資料や公開前記事で必要に応じて1回だけ使う |
 | `skills/draft-precheck/references/*.md` | 用途別プロファイル 4 本。社内 Slack・内部メモ (`internal`)、先方宛て Teams・メール短文 (`external-message`)、納品資料・正式な共有ページ (`deliverable`)、技術ブログ記事 (`article`) ごとの確認項目 |
 | `skills/draft-precheck/scripts/precheck.sh` | 機械検査の本体。`precheck.sh <ファイル>` で単体でも実行できる。1 文 60 字・読点が 2 つ以上の文・予告の文・同じ形の文の連続・物や事柄を主語にしがちな文末の検知は、行頭が `\|` の表の行とコードブロックを数えない。同じ括弧の繰り返しは、表の行も数える。`precheck.sh --slides <ファイル>` はスライドの文用で、同じ括弧の繰り返し・長い識別子の繰り返し・バイト数を出さず、題材しだいで誤検知になる項目の見出しに「(スライド: 要確認)」を付ける |

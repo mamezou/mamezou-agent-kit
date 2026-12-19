@@ -136,6 +136,46 @@ many_commas() {
   return "$found"
 }
 
+# 1行の中に2文以上(句点の後に次の文が続く)を改行なしで詰めた地の文の行を印字する。
+# コードブロック、表、見出し、箇条書きは外し、インラインコード・「」『』（）() の中の句点や末尾の強調記号は数えない
+packed_sentences() {
+  local n=0 fence="" mark line rest code_re='`[^`]*`' found=1
+  local fence_re='^[[:space:]]*(`{3,}|~{3,})'
+  local skip_re='^[[:space:]]*(#|■|・|\||[-*+][[:space:]]|[0-9]+[.)][[:space:]])'
+  local quote_re='([「『（(][^「『（()）』」]*[」』）)])'
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    n=$((n + 1))
+    line="${line%$'\r'}"
+    if [[ "$line" =~ $fence_re ]]; then
+      mark="${BASH_REMATCH[1]}"
+      if [[ -z "$fence" ]]; then
+        fence="$mark"
+        continue
+      fi
+      if [[ "${mark:0:1}" == "${fence:0:1}" ]] && (( ${#mark} >= ${#fence} )); then
+        fence=""
+        continue
+      fi
+    fi
+    if [[ -n "$fence" || "$line" =~ $skip_re ]]; then
+      continue
+    fi
+    rest="$line"
+    while [[ "$rest" =~ $code_re ]]; do
+      rest="${rest/"${BASH_REMATCH[0]}"/CODE}"
+    done
+    while [[ "$rest" =~ $quote_re ]]; do
+      rest="${rest/"${BASH_REMATCH[0]}"/}"
+    done
+    rest="${rest//\*/}"
+    if [[ "$rest" == *。*[![:space:]]* ]]; then
+      printf '%d:%s\n' "$n" "$line"
+      found=0
+    fi
+  done < "$f"
+  return "$found"
+}
+
 sents="$(sentences)"
 
 section_check "内部パス断片"
@@ -165,6 +205,10 @@ section "60字超の文"
 grep -E '^[0-9]+:.{61,}' <<< "$sents" || none
 section "読点が2つ以上の文 (括弧の中の読点は数えない)"
 many_commas || none
+if (( ! slides )); then
+  section "1行に2文以上を詰めた行"
+  packed_sentences || none
+fi
 section "予告の文 (次のとおり / 次の〜がある / 以下に示す)"
 grep -E '((次|以下|下記)の((とおり|通り)(です|である|とする)?|[^、。]*が(ある|あります))[。:：]|(次|以下|下記)に示す。)$' <<< "$sents" || none
 section_check "同じ文末が3文以上続く箇所"
@@ -177,8 +221,8 @@ section "矮小化表現 (するだけ / だけです / のみです)"
 grep -nE '(するだけ|だけです|のみです)' -- "$f" || none
 section "指摘された語 (走り続け / シードする / 移し先 / 書き戻 / ハマった / 差し替えられ / にあたります / 目立ちます)"
 grep -nE '(走り続け|シードする|移し先|書き戻|ハマった|差し替えられ|にあたります|目立ちます)' -- "$f" || none
-section "数を予告する前置き (注意点が3つある / 3つの点が)"
-grep -nE '((注意点|ポイント)が[0-9一二三四五六七八九]つあ|[0-9一二三四五六七八九]つの点が)' -- "$f" || none
+section "数を予告する前置き (注意点が3つある / 3つの点が / 6つの手順で)"
+grep -E '((注意点|ポイント|要点)が[0-9０１２３４５６７８９一二三四五六七八九十]+つあ|(要点|ポイント|注意点)は(次の|以下の)?[0-9０１２３４５６７８９一二三四五六七八九十]+つ|[0-9０１２３４５６７８９一二三四五六七八九十]+つの(点が|手順で進め|ステップで進め))' <<< "$sents" || none
 section "未確認の印"
 grep -nE '(未確認|要確認|TBD|未定|要判断)' -- "$f" || none
 if (( ! slides )); then
