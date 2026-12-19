@@ -20,6 +20,25 @@ Claude Code では、marketplace から導入する。Claude Code を起動し�
 Skill は `/docs-tools:send-draft` のように名前空間つきで呼ぶ。エージェントは
 `docs-tools:doc-review` / `docs-tools:repo-survey` の名前で呼ぶ。
 
+`SKILL.md` 形式に対応する他のエージェントで使う場合は、リポジトリを clone し、
+`plugins/docs-tools/skills/` 配下の必要な Skill フォルダを各エージェントの skills ディレクトリへ置く。
+配置先は GitHub Copilot が `.github/skills/` または `~/.copilot/skills/`、
+Codex と Antigravity が `.agents/skills/` または `~/.agents/skills/`。
+Antigravity CLI では `agy plugin install mamezou-agent-kit/plugins/docs-tools` でプラグイン単位の導入もできる。
+
+```sh
+git clone https://github.com/mamezou/mamezou-agent-kit
+
+# 例: GitHub Copilot (プロジェクト共有 .github/skills/) へ必要な Skill を置く場合
+mkdir -p .github/skills
+cp -r mamezou-agent-kit/plugins/docs-tools/skills/doc-structure .github/skills/
+cp -r mamezou-agent-kit/plugins/docs-tools/skills/draft-precheck .github/skills/
+cp -r mamezou-agent-kit/plugins/docs-tools/skills/plan-visual-page .github/skills/
+```
+
+skills ディレクトリへの個別コピーで使う場合、Claude Code 形式のサブエージェント定義 (`agents/*.md`) は読み込まれないため、レビューや原資料調査はメインのエージェント自身で行う。
+Claude Code の会話の記録 (`~/.claude/projects/` 配下の JSONL) と `lib/transcript.py` を読む `skills/session-recall` および `skills/draft-precheck` の `scripts/code-origin.sh` は Claude Code 前提で、`precheck.sh` や `outline-check.py` など他の同梱スクリプトは単体で動く。
+
 ## 収録物
 
 | パス | 内容 |

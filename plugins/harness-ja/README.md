@@ -6,7 +6,10 @@ hook は JSON 出力や決まり文句で Claude を正すものではなく、�
 
 ## 使い方
 
-Claude Code では、marketplace から導入する。Claude Code を起動し、次の2行を実行する。
+このプラグインは Claude Code の hook 仕様と会話の記録 (`transcript_path`) を前提とした Claude Code 専用プラグインである。
+他のエージェントの skills ディレクトリへコピーして使う対象ではない。
+
+Claude Code を起動し、marketplace から次の2行で導入する。
 
 ```
 /plugin marketplace add mamezou/mamezou-agent-kit
