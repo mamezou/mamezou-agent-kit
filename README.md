@@ -10,8 +10,15 @@ mamezou が公開している AI エージェント向けの Skill・エージ�
 | [docs-tools](plugins/docs-tools/) | エージェント + Skill | 文書作業の分担。差分レビュー・リポジトリ調査の読み取り専用エージェント、長い資料の構成の骨子と点検、計画の図解ページ作成、送付文面の実例利用と型と送付前チェック、作業ログ、前のセッションの会話の記録の検索、Codex CLI / Antigravity CLI (Gemini) へのクロスレビュー依頼 |
 
 hook は操作と応答を検査して止める道具、Skill は作業のときに読み込まれる知識、エージェントは調査やレビューを引き受ける読み取り専用の分担先です。
+エージェントごとの対応範囲は次のとおりです。
+
+- `architecture-diagram`・`pptx-design`: `SKILL.md` 形式(Agent Skills)に対応する各種エージェントで利用できます
+- `docs-tools`: 収録 Skill は各種エージェントで利用できます。サブエージェント定義(`agents/`)と、Claude Code の会話の記録を読む機能(`session-recall`、`draft-precheck` の `code-origin.sh`)は Claude Code 前提です
+- `harness-ja`: Claude Code の hook 仕様と `.claude/harness.json` を前提とした Claude Code 専用プラグインです
 
 ## インストール
+
+### Claude Code(marketplace)
 
 Claude Code を起動し、次のコマンドを実行します。install は必要なプラグインの分だけ実行します。
 
@@ -26,6 +33,35 @@ Claude Code を起動し、次のコマンドを実行します。install は必
 harness-ja の導入後、利用者は利用側プロジェクトで `/harness-ja:harness-init` を実行します。
 `/harness-ja:harness-init` はサンプル設定を複製するので、利用者はプロジェクト固有の設定
 (手順書の場所、必読資料、送付文面の置き場)に書き換えて使います。設定ファイルがなければ hook は何もしません。
+
+### SKILL.md 対応エージェント(GitHub Copilot / Codex / Antigravity など)
+
+リポジトリを clone し、使うエージェントの skills ディレクトリへ Skill フォルダ(`SKILL.md` を直下に持つディレクトリ)を配置します。
+
+| エージェント | プロジェクト共有(リポジトリ内) | 個人(全プロジェクト共通) |
+|---|---|---|
+| GitHub Copilot(VS Code / Copilot CLI 等) | `.github/skills/<スキル名>/`(または `.agents/skills/<スキル名>/`) | `~/.copilot/skills/<スキル名>/`(または `~/.agents/skills/<スキル名>/`) |
+| OpenAI Codex | `.agents/skills/<スキル名>/` | `~/.agents/skills/<スキル名>/` |
+| Google Antigravity | `.agents/skills/<スキル名>/` | `~/.gemini/config/skills/<スキル名>/`(または `~/.agents/skills/<スキル名>/`) |
+| Claude Code(手動配置) | `.claude/skills/<スキル名>/` | `~/.claude/skills/<スキル名>/` |
+
+`architecture-diagram` と `pptx-design` はプラグイン直下に `SKILL.md` があるためフォルダごとコピーし、`docs-tools` は `plugins/docs-tools/skills/` 配下の必要な Skill フォルダをコピーします。
+
+```sh
+git clone https://github.com/mamezou/mamezou-agent-kit
+
+# 例: GitHub Copilot(プロジェクト共有 .github/skills/)へ置く場合
+mkdir -p .github/skills
+cp -r mamezou-agent-kit/plugins/architecture-diagram .github/skills/architecture-diagram
+cp -r mamezou-agent-kit/plugins/pptx-design .github/skills/pptx-design
+cp -r mamezou-agent-kit/plugins/docs-tools/skills/doc-structure .github/skills/doc-structure
+
+# 例: Codex / Antigravity / Copilot 共通の個人ディレクトリ(~/.agents/skills/)へ置く場合
+mkdir -p ~/.agents/skills
+cp -r mamezou-agent-kit/plugins/architecture-diagram ~/.agents/skills/architecture-diagram
+```
+
+Antigravity CLI(`agy`)では、`agy plugin install mamezou-agent-kit/plugins/docs-tools` のようにプラグインディレクトリ単位での導入もできます。
 詳細は各プラグインの README を参照してください。
 
 ## 動作環境

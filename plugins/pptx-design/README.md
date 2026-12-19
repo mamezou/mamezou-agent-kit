@@ -21,13 +21,32 @@ Claude Code では、marketplace から導入する。Claude Code を起動し�
 「スライドを作って」「PowerPoint」「パワポ」「変形」「動くスライド」「配る資料に変換」「Copilotでスライド」を含む依頼で読み込まれる。
 手動で呼ぶときの名前は `/pptx-design:pptx-design`。
 
-`SKILL.md` 形式に対応する他のエージェントで使う場合は、リポジトリを clone し
-`plugins/pptx-design/` を skills ディレクトリへ置く。
+`SKILL.md` 形式に対応する他のコーディングエージェントで使う場合は、リポジトリを clone し
+`plugins/pptx-design/` を各エージェントの skills ディレクトリへ置く。
+配置先は GitHub Copilot が `.github/skills/` または `~/.copilot/skills/`、
+Codex と Antigravity が `.agents/skills/` または `~/.agents/skills/`
+（Antigravity は `~/.gemini/config/skills/` や `agy plugin install` も使える）。
 
 ```sh
 git clone https://github.com/mamezou/mamezou-agent-kit
+
+# GitHub Copilot（プロジェクト共有）
+mkdir -p .github/skills
+cp -r mamezou-agent-kit/plugins/pptx-design .github/skills/pptx-design
+
+# Codex / Antigravity / Copilot 共通（個人）
+mkdir -p ~/.agents/skills
+cp -r mamezou-agent-kit/plugins/pptx-design ~/.agents/skills/pptx-design
+
+# Claude Code（marketplace を使わない手動配置）
+mkdir -p ~/.claude/skills
 cp -r mamezou-agent-kit/plugins/pptx-design ~/.claude/skills/pptx-design
 ```
+
+PowerPoint（Web 版など）の Microsoft 365 Copilot に登録するカスタムスキルは、このプラグイン本体（`plugins/pptx-design/`）ではなく
+`assets/copilot-skill-template/slide-polish/`（またはこの Skill で出力したスキルフォルダ）を使う。
+`scripts/morph_helper.py pack-copilot-skill` で ZIP 化して PowerPoint 上からアップロードするか、OneDrive の
+`Documents/Copilot/Microsoft PowerPoint/skills/` 配下へ置く。手順は `references/copilot-skills.md` を参照。
 
 ## 中身
 

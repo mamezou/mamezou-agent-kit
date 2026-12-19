@@ -20,10 +20,24 @@ Claude Code では、marketplace から導入する。Claude Code を起動し�
 `/architecture-diagram:architecture-diagram`。
 
 SKILL.md 形式に対応する他のエージェントで使う場合は、リポジトリを clone し
-`plugins/architecture-diagram/` を skills ディレクトリへ置く。
+`plugins/architecture-diagram/` を各エージェントの skills ディレクトリへ置く。
+配置先は GitHub Copilot が `.github/skills/` または `~/.copilot/skills/`、
+Codex と Antigravity が `.agents/skills/` または `~/.agents/skills/`
+(Antigravity は `~/.gemini/config/skills/` や `agy plugin install` も使える)。
 
 ```sh
 git clone https://github.com/mamezou/mamezou-agent-kit
+
+# GitHub Copilot(プロジェクト共有)
+mkdir -p .github/skills
+cp -r mamezou-agent-kit/plugins/architecture-diagram .github/skills/architecture-diagram
+
+# Codex / Antigravity / Copilot 共通(個人)
+mkdir -p ~/.agents/skills
+cp -r mamezou-agent-kit/plugins/architecture-diagram ~/.agents/skills/architecture-diagram
+
+# Claude Code(marketplace を使わない手動配置)
+mkdir -p ~/.claude/skills
 cp -r mamezou-agent-kit/plugins/architecture-diagram ~/.claude/skills/architecture-diagram
 ```
 
@@ -75,8 +89,8 @@ cp -r mamezou-agent-kit/plugins/architecture-diagram ~/.claude/skills/architectu
 (既定 `IPAPGothic`。環境変数 `DIAGRAM_FONT` で変更)。画面のない環境では `xvfb-run`。
 アイコン名の検索(`scripts/find-icon.sh`)に必要なものは `python3` と、Draw.io Desktop 本体の `app.asar`。
 
-Claude Code から使うときは Skill が `${CLAUDE_SKILL_DIR}` で場所を解決します。手で実行するときは
-clone したリポジトリのパスで実行します。
+エージェントから使うときは配置した Skill ディレクトリ内の `scripts/export-png.sh`(Claude Code では `${CLAUDE_SKILL_DIR}/scripts/export-png.sh`)を実行する。手で実行するときは
+clone したリポジトリのパスで実行する。
 
 ```sh
 bash plugins/architecture-diagram/scripts/export-png.sh <図の .drawio>
