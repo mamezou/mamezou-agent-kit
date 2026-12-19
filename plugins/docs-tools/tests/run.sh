@@ -59,6 +59,7 @@ check() {
 
 PAREN="同じ括弧の中身が3回以上 (回数 中身)"
 COMMA="読点が2つ以上の文 (括弧の中の読点は数えない)"
+PACKED="1行に2文以上を詰めた行"
 
 check "PA-1 3回出る括弧を回数つきで出す (表のセルの1回を含む)" has "$PAREN" "3 受付窓口"
 check "PA-2 2回の括弧は出さない" not "$PAREN" "施設担当"
@@ -72,6 +73,9 @@ check "CM-4 読点のない文は出さない" not "$COMMA" "前日までに予�
 check "CM-5 「。」で終わらない箇条書きの項目は出さない" not "$COMMA" "筆記用具"
 check "CM-6 表の行は出さない" not "$COMMA" "応接室"
 check "CM-7 コードブロックの中は出さない" not "$COMMA" "コードブロック"
+
+check "PK-1 句点の後に次の文が続く1行2文を出す" has "$PACKED" "3:総務部(受付窓口)は、予約の申請を受け付ける。"
+check "PK-2 1行1文の行は出さない" not "$PACKED" "前日までに予約を確定する"
 
 # 空のファイルでも正常に終わる
 empty=$(mktemp)
@@ -91,6 +95,7 @@ out=$(bash "$PRECHECK" --slides "$SAMPLE")
 sl_has() { if grep -qxF -- "[$2]" <<< "$out"; then pass=$((pass + 1)); echo "PASS $1"; else fail=$((fail + 1)); echo "FAIL $1 (節「$2」が出力にない)"; fi; }
 sl_not() { if grep -qF -- "[$2" <<< "$out"; then fail=$((fail + 1)); echo "FAIL $1 (節「$2」が出力にある)"; else pass=$((pass + 1)); echo "PASS $1"; fi; }
 sl_not "SL-1 スライドではバイト数を出さない" "バイト数"
+sl_not "SL-1b スライドでは1行2文以上の検査を出さない" "1行に2文以上を詰めた行"
 sl_not "SL-2 スライドでは同じ括弧の中身の回数を出さない" "同じ括弧の中身が3回以上"
 sl_not "SL-3 スライドでは長い識別子の回数を出さない" "3回以上の長い識別子"
 sl_has "SL-4 スライドでは外部 AI 言及を要確認として出す" "外部 AI 言及 (スライド: 要確認)"
@@ -248,6 +253,89 @@ python3 "$OUTLINE" "$work/no-such-file.md" --type decision > /dev/null 2>&1
 expect_rc "OC-4 資料がなくても 0 で終わる" 0 $?
 python3 "$OUTLINE" "$SAMPLES/decision-after.md" --type unknown > /dev/null 2>&1
 expect_rc "OC-5 未定義の種類でも 0 で終わる" 0 $?
+
+cat > "$work/zenn-article.md" <<'EOF'
+---
+title: "テスト記事の題"
+type: "tech"
+published: false
+---
+
+導入の1文目です。
+
+## 結論
+
+- **視覚ルールで定型装飾を防げる**。3色に絞る
+- **自動化で配布用も同時出力できる**。内部設定を書き換える
+
+## 1. 視覚ルール
+
+視覚ルールは3つです。
+
+## 2. 自動化
+
+自動化は2段階です。
+
+## 参考
+
+- 出典A
+EOF
+out=$(python3 "$OUTLINE" "$work/zenn-article.md" --type explanation 2>&1)
+expect "OC-6 YAML frontmatter と結論節のある記事で題を読み取り当たり 0 件" has "当たり: 0件" "$out"
+expect "OC-6b frontmatter の title を題として出力する" has "題: テスト記事の題" "$out"
+expect "OC-6c 結論項目と本編章の対応を出力する" has "一覧「視覚ルールで定型装飾を防げる」 → 章「1. 視覚ルール」" "$out"
+
+cat > "$work/zenn-dup.md" <<'EOF'
+---
+title: "重複テスト"
+---
+
+導入です。
+
+## 結論
+
+- **視覚ルールA**。詳細
+- **視覚ルールB**。詳細
+
+## 1. 視覚ルール
+
+結論です。
+
+## 2. 未対応の章
+
+結論です。
+EOF
+out=$(python3 "$OUTLINE" "$work/zenn-dup.md" --type explanation 2>&1)
+expect "OC-7a 同一章への重複対応を当たりにする" has "[当たり] 章「1. 視覚ルール」に冒頭の一覧の複数の項目が対応しています" "$out"
+expect "OC-7b 結論に未対応の章を当たりにする" has "[当たり] 結論の一覧に対応する項目が無い章があります: 「2. 未対応の章」" "$out"
+
+cat > "$work/hr-doc.md" <<'EOF'
+---
+# 水平線で始まる通常の文書
+
+本文です。
+
+## 1. 最初の章
+
+章の1文目です。
+EOF
+out=$(python3 "$OUTLINE" "$work/hr-doc.md" --type explanation 2>&1)
+expect "OC-8 通常の水平線 --- を YAML frontmatter と誤認しない" has "題: 水平線で始まる通常の文書" "$out"
+
+cat > "$work/packed-edge.md" <<'EOF'
+**登録しました。**
+設定値は `a。b` です。
+
+```text
+注意点が3つあります。
+```
+
+デモ準備は６つの手順で進めます。
+EOF
+out=$(bash "$PRECHECK" "$work/packed-edge.md")
+expect "PK-3 太字閉じやインラインコード内の句点を1行2文と誤検知しない" not "登録しました" "$(awk '/^\[1行に2文以上を詰めた行\]/ { on = 1; next } /^\[/ { on = 0 } on' <<< "$out")"
+expect "NP-1 全角数字・活用形の数予告を検出する" has "６つの手順で進めます" "$(awk '/^\[数を予告する前置き/ { on = 1; next } /^\[/ { on = 0 } on' <<< "$out")"
+expect "NP-2 コードブロック内の数予告は出さない" not "注意点が3つあります" "$(awk '/^\[数を予告する前置き/ { on = 1; next } /^\[/ { on = 0 } on' <<< "$out")"
 
 echo
 echo "PASS ${pass} / FAIL ${fail}"

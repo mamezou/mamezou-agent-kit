@@ -15,7 +15,7 @@ from collections import defaultdict
 TYPES = ("decision", "record", "runbook", "explanation")
 CONTAINER = ["一覧", "詳細", "検討", "背景", "その他", "補足", "まとめ", "概要", "はじめに", "おわりに", "備考"]
 # 冒頭の一覧と対応させない、種類に共通の章
-COMMON = ["前提", "停止条件", "確認", "元に戻す方法", "全体の構成", "作らないもの", "例外と条件",
+COMMON = ["結論", "前提", "停止条件", "確認", "元に戻す方法", "全体の構成", "作らないもの", "例外と条件",
           "参考情報", "参考", "用語", "出典", "付録", "改訂履歴"]
 TAIL = ["用語", "出典", "参考情報", "参考", "付録", "改訂履歴"]
 UNITS = "円|米ドル|%|時間|分間|分|秒|日分|日|か月|年|GB|MB"
@@ -116,6 +116,35 @@ def main():
         print(f"[当たり] 資料を読めません: {e}。検査していません")
         return
 
+    # Zenn 等の先頭 YAML frontmatter (--- ... ---) に対応。通常の水平線 --- と誤認しないよう検証
+    fm_title = None
+    fm_end = 0
+    if lines and lines[0].strip() == "---":
+        close_idx = next((idx for idx in range(1, len(lines)) if lines[idx].strip() == "---"), None)
+        if close_idx is not None:
+            fm_block = [lines[idx] for idx in range(1, close_idx) if lines[idx].strip()]
+            has_kv = any(re.match(r"^[A-Za-z0-9_-]+\s*:", fl) for fl in fm_block)
+            all_yaml = all(re.match(r"^(?:[A-Za-z0-9_-]+\s*:|#|\s+-\s|\s+\S)", fl) for fl in fm_block)
+            if has_kv and all_yaml:
+                fm_end = close_idx + 1
+                for idx in range(1, close_idx):
+                    fl = lines[idx].strip()
+                    tm = re.match(r"^title:\s*(.+?)\s*$", fl)
+                    if tm:
+                        raw_t = tm.group(1)
+                        if (raw_t.startswith('"') and raw_t.endswith('"') and len(raw_t) >= 2) or (
+                            raw_t.startswith("'") and raw_t.endswith("'") and len(raw_t) >= 2
+                        ):
+                            val = raw_t[1:-1].strip()
+                        elif not raw_t.startswith(('"', "'")) and not raw_t.endswith(('"', "'")):
+                            val = raw_t.strip()
+                        else:
+                            val = ""
+                        if val:
+                            fm_title = (idx, 1, val)
+                for fi in range(0, fm_end):
+                    in_code[fi] = True
+
     heads = []
     for i, l in enumerate(lines):
         if in_code[i]:
@@ -126,8 +155,8 @@ def main():
     if not heads:
         print("[当たり] 見出しがありません")
         return
-    title = heads[0] if heads[0][1] == 1 else None
-    rest = heads[1:] if title else heads
+    title = heads[0] if heads[0][1] == 1 else fm_title
+    rest = heads[1:] if heads[0][1] == 1 else heads
     if not rest:
         print("[当たり] 題の下に章がありません")
         return
@@ -151,7 +180,7 @@ def main():
 
     # --- 1. 骨組み ---
     print("== 1. 題・見出し・各章の1文目 ==")
-    intro_start = (title[0] + 1) if title else 0
+    intro_start = (heads[0][0] + 1) if heads[0][1] == 1 else fm_end
     intro_end = rest[0][0]
     intro = text_of(intro_start, intro_end)
     if title:
@@ -168,7 +197,7 @@ def main():
         print(f"{indent}{h[2]}")
         if h[1] == top:
             print(f"{indent}  1文目: " + (s if s else "(なし: " + why + ")"))
-            if not s and not is_tail(h[2]):
+            if not s and not is_tail(h[2]) and strip_num(h[2]) != "結論":
                 lead_missing.append(h[2])
     if lead_missing and doc_type in ("decision", "explanation"):
         hit("章の結論の1文が無い章: " + "、".join(lead_missing))
@@ -186,30 +215,47 @@ def main():
             items.append(re.sub(r"^[0-9]+[.)．]\s*", "", cell))
     if not items:
         items = [re.sub(r"^([-*・]|[0-9]+[.)])\s*", "", l.strip())
-                 for l in intro if re.match(r"^\s*([-*・]|[0-9]+[.)])\s", l)]
+                 for l in intro if re.match(r"^ {0,1}([-*・]|[0-9]+[.)])\s", l)]
+    used_concl_items = False
+    if not items:
+        concl_ch = next((idx for idx, c in enumerate(chapters) if strip_num(c[2]) == "結論"), None)
+        if concl_ch is not None:
+            c_start = chapters[concl_ch][0] + 1
+            c_end = chapters[concl_ch + 1][0] if concl_ch + 1 < len(chapters) else len(lines)
+            items = [re.sub(r"^([-*・]|[0-9]+[.)])\s*", "", l.strip()).replace("**", "").split("。")[0]
+                     for l in text_of(c_start, c_end) if re.match(r"^ {0,1}([-*・]|[0-9]+[.)])\s", l)]
+            used_concl_items = bool(items)
     body_chapters = [c for c in chapters if not is_common(c[2])]
     if not items:
         hit("冒頭に一覧がありません。決めること、作業、対象、問いの一覧を冒頭に置きます")
     else:
         order = []
+        seen_matches = defaultdict(list)
         for it in items:
             exact = [k for k, c in enumerate(body_chapters) if norm(it) == norm(strip_num(c[2]))]
             match = exact or [k for k, c in enumerate(body_chapters) if corresponds(it, c[2])]
             if len(match) == 1:
                 print(f"一覧「{it}」 → 章「{body_chapters[match[0]][2]}」")
                 order.append(match[0])
+                seen_matches[match[0]].append(it)
             elif not match:
                 sub = [h[2] for h in rest if h[1] > top and corresponds(it, h[2])]
                 extra = f"。節「{sub[0]}」にはあります" if sub else ""
                 hit(f"一覧「{it}」と同じ呼び名の章がありません{extra}")
             else:
                 hit(f"一覧「{it}」と同じ呼び名の章が{len(match)}つあります")
+        for m_idx, matched_items in seen_matches.items():
+            if len(matched_items) >= 2:
+                hit(f"章「{body_chapters[m_idx][2]}」に冒頭の一覧の複数の項目が対応しています")
         if order != sorted(order):
             hit("章の順が、冒頭の一覧の順と違います")
         listed = set(order)
         for k, c in enumerate(body_chapters):
             if k not in listed and not any(corresponds(it, c[2]) for it in items):
-                print(f"一覧に無い章: 「{c[2]}」。共通の章か、一覧に足す章かを読む")
+                if used_concl_items:
+                    hit(f"結論の一覧に対応する項目が無い章があります: 「{c[2]}」")
+                else:
+                    print(f"一覧に無い章: 「{c[2]}」。共通の章か、一覧に足す章かを読む")
 
     # --- 3. 見出し ---
     print("\n== 3. 中身が分からない見出し ==")
@@ -296,12 +342,13 @@ def main():
     # --- 7. 見出しの形 ---
     print("\n== 7. 見出しの形 ==")
     ok7 = True
-    numbered = [bool(re.match(r"^[0-9]", c[2])) for c in chapters if not is_tail(c[2])]
+    numbered = [bool(re.match(r"^[0-9]", c[2])) for c in chapters if not is_tail(c[2]) and strip_num(c[2]) != "結論"]
     if any(numbered) and not all(numbered):
         ok7 = False
         hit("同じ階層で、番号のある見出しと無い見出しが混ざっています")
-    sent = [h[2] for h in rest if re.search(r"(する|した|ある|ない|です|ます|か)$", strip_num(h[2]))]
-    if sent and len(sent) != len(rest):
+    content_heads = [h for h in rest if strip_num(h[2]) != "結論" and not is_tail(h[2])]
+    sent = [h[2] for h in content_heads if re.search(r"(する|した|ある|ない|です|ます|か)$", strip_num(h[2]))]
+    if sent and len(sent) != len(content_heads):
         ok7 = False
         hit("名詞句の見出しと、文の見出しが混ざっています。文の見出し: " + "、".join(sent))
     if ok7:

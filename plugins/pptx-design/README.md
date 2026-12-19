@@ -59,7 +59,7 @@ PowerPoint（Web 版など）の Microsoft 365 Copilot に登録するカスタ�
 | `assets/copilot-skill-template/slide-polish/SKILL.md` | PowerPoint（Web 版）へそのまま ZIP 化して登録できる Copilot 用カスタムスキルのひな形 |
 | `scripts/morph_helper.py` | `!!` ペアと画面外退避・孤立アニメーション参照の検査（`verify`）、変形トランジション注入（`inject-morph`）、イージングと秒数の補正（`tune-timing`）、Copilot 用スキル ZIP 作成（`pack-copilot-skill`） |
 | `scripts/flatten_handout.py` | 見せる資料（変形・アニメーション付き `.pptx`）から中間フレーム畳み込み・ノート統合・画面外図形除去・アニメーション除去を行い、配る静的 `.pptx` を出力する |
-| `scripts/render_qa.py` | 全スライドの PNG 画像書き出し（Windows は PowerPoint COM、Linux / macOS は LibreOffice + `pdftoppm`）と、`draft-precheck --slides` 用のテキスト抽出 |
+| `scripts/render_qa.py` | 全スライドの PNG 画像書き出し（Windows は PowerPoint COM、Linux / macOS は LibreOffice + `pdftoppm`）、`draft-precheck --slides` 用のテキスト抽出、および各ページの題（句読点混入・25字超・数の予告・説明文構造・動詞末偏り）の自動検査（通常は標準エラーに `WARN` を出して終了コードを維持し、`--strict-titles` 指定時は出力完了後に終了コード 1 を返す） |
 
 ## 動作環境
 
