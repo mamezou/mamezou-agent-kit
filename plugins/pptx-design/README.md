@@ -60,6 +60,8 @@ PowerPoint（Web 版など）の Microsoft 365 Copilot に登録するカスタ�
 | `scripts/morph_helper.py` | `!!` ペアと画面外退避・孤立アニメーション参照の検査（`verify`）、変形トランジション注入（`inject-morph`）、イージングと秒数の補正（`tune-timing`）、Copilot 用スキル ZIP 作成（`pack-copilot-skill`） |
 | `scripts/flatten_handout.py` | 見せる資料（変形・アニメーション付き `.pptx`）から中間フレーム畳み込み・ノート統合・画面外図形除去・アニメーション除去を行い、配る静的 `.pptx` を出力する |
 | `scripts/render_qa.py` | 全スライドの PNG 画像書き出し（Windows は PowerPoint COM、Linux / macOS は LibreOffice + `pdftoppm`）、`draft-precheck --slides` 用のテキスト抽出、および各ページの題（句読点混入・25字超・数の予告・説明文構造・動詞末偏り）の自動検査（通常は標準エラーに `WARN` を出して終了コードを維持し、`--strict-titles` 指定時は出力完了後に終了コード 1 を返す） |
+| `scripts/ooxml_check.py` | 明示指定したフォント・文字サイズ、互換名前空間、`grid:` 名の固定枠のページ間整合を検査する。違反時は終了コード 1、入力の読み取り失敗時は 2 |
+| `tests/test_ooxml_check.py` | 合成 OOXML パッケージによる正常系・異常系・境界値と CLI 終了コード、既存スクリプトの名前空間保存の回帰テスト |
 | `tests/test_render_qa_titles.py` | 題の検査の回帰テスト。合成した `.pptx` を使い、ネットワークも PowerPoint も使わない。リポジトリの直下から `python3 -m pytest plugins/pptx-design/tests` で実行する（`pytest` が要る） |
 
 ## 題の検査
@@ -92,9 +94,90 @@ WARN [title]: Slide 02 題が「条件・理由 → 結論」の説明文にな�
 - 2枚以上の資料では、1枚目を表紙とみなして検査しない
 - 題が空のページと、題を見つけられないページは指摘しない。題の抜けは画像で確かめる
 
+## OOXML の検査
+
+リポジトリの直下から、明示スタイルで作成した資料を次のように検査する。入力ファイルは変更しない。
+
+```sh
+python3 plugins/pptx-design/scripts/ooxml_check.py slides.pptx
+```
+
+合格時は `OK: OOXML design checks passed` を表示して終了コード 0、違反時は標準エラーに
+`[namespace]`・`[font]`・`[size]`・`[grid]` などを表示して 1 を返す。
+ファイルがない、ZIP として読めない、参照先パーツがない場合などは 2 を返す。
+ZIP エントリの途中切れ、圧縮データの破損、XML 宣言の未知エンコーディングも読み取り失敗（2）とする。
+XML の構文エラーは `[namespace]` の違反（1）になる。違反を警告だけに変えるオプションはない。
+
+### 対象と指定方法
+
+- 名前空間: 全 `.xml` / `.rels` パーツの構文と、`mc:Ignorable` / `mc:Choice@Requires` の
+  プレフィックスがその要素のスコープで宣言されているかを調べる。スライドのルートとテキスト本体の直下要素の名前空間も確認する。
+  名前空間 URI が同じなら `p:`・`a:` 以外のプレフィックスでも合格する。
+- フォント: スライド XML 内の図形・表のセル・グループ内図形にある、空でないテキストランとフィールドの `a:rPr` で、
+  `a:latin`・`a:ea`・`a:cs` がすべて `BIZ UDPGothic` に解決されることを確認する。
+  テーマ参照（`+mn-ea` など）や未指定は違反とする。段落の `a:pPr/a:defRPr` では代用できない。
+- 文字サイズ: ランの `a:rPr@sz` が整数で、`a:bodyPr/a:normAutofit@fontScale` による縮小後も
+  `1400`（14 pt）以上であることを確認する。縮小率は `100000` が100%、省略時も100%として扱う。
+  例えば `sz="1400"`・`fontScale="50000"` は7 pt相当なので違反、`sz="2800"`・同率なら合格する。
+  縮小率は1〜100000の整数とし、サイズ・縮小率・座標の数値は符号と半角数字のみ許可する（空白・桁区切りは禁止）。
+  空白だけのランは対象外。これは短い補足ラベルも含めた下限の検査であり、題や単独本文の 28 pt 基準まで保証するものではない。
+- グリッド整合: 固定枠の図形名（`p:cNvPr@name`）を `grid:title`・`grid:lead` などにする。
+  同じ名前の `p:sp` の `a:xfrm/a:off`（x・y）と `a:ext`（cx・cy）を、最初の出現と全ページで比較する。
+  1 EMU の差でも違反とし、座標の欠落・非整数、幅や高さが 0 以下、同一ページ内の名前重複も検出する。
+  別レイアウトには別名を使う。`grid:` 以外の図形、画像、グループの座標変換、12カラム式そのものは対象外。
+- 互換分岐: スライド内の `mc:AlternateContent` は、`Requires` がコアの DrawingML・PresentationML・
+  Office relationships 名前空間のみを指す最初の `Choice`、なければ `Fallback` を選んで検査する。
+  選ばなかった分岐のフォント・サイズ・グリッドは検査せず、同名図形を重複として数えない。
+  対応する `Choice` も `Fallback` もなければ、その分岐を除去して続行する（MCE では `Fallback` を省略できる）。
+  全分岐の XML 構文・互換プレフィックス宣言は引き続き検査する。
+  これは検査器の対応範囲による選択であり、拡張機能を持つ PowerPoint が選ぶ分岐まで保証しない。
+
+別の書体や配る資料の下限を使う場合は、採用した設計基準を明示して実行する。
+
+```sh
+python3 plugins/pptx-design/scripts/ooxml_check.py handout.pptx --font '游ゴシック' --min-size 1600
+```
+
+この検査は、テーマ・マスター・レイアウトからのスタイル継承を解決しない。
+それらに依存する既存資料は、意図した書体とサイズを各ランの `a:rPr` に明示してから使う。
+これは継承の解釈差による見逃しを避けるための検査規約であり、段落既定値の PowerPoint 実機での描画挙動は未検証。
+この追加コマンドは明示スタイルの資料を対象とする設計事前検査で、任意の正常な PPTX の適合判定には使わない。
+`grid:` はこの検査へ固定枠を登録する任意の命名規約であり、既存コマンドの必須条件は変更しない。
+完全な OOXML スキーマ検証、フォントのインストール状態、文字切れの検証は行わない。
+別パーツにあるグラフ（`ppt/charts/*.xml`）と SmartArt（`ppt/diagrams/*.xml`）のフォント・文字サイズは対象外。
+該当パーツがあれば、標準エラーにパーツ名付きの `WARN … [coverage]` を表示する。
+この通知自体は終了コードを変えないため、`OK` と併記されても、そのパーツのスタイルが合格したことは意味しない。
+例えばグラフ内の `Aptos`・7 pt のラベルはこの検査では違反にならない。
+PowerPoint のグラフ／SmartArt 編集画面で書体とサイズを設計基準に揃え、画像と実機でも確認する。
+対象外パーツも XML 構文・互換プレフィックス宣言の検査は行う。
+既存の `morph_helper.py verify` と題の検査も併用し、最後に画像と実機で確認する。
+
+### 代表的な失敗と修正
+
+| 分類 | 失敗例 | 修正例 |
+|---|---|---|
+| 名前空間 | `mc:Ignorable="p159"` があるのに `xmlns:p159` がない | 同じ要素または祖先に `xmlns:p159="http://schemas.microsoft.com/office/powerpoint/2015/09/main"` を宣言する |
+| フォント | `a:latin` / `a:cs` は `BIZ UDPGothic`、`a:ea` だけ `Bahnschrift` | 3枠とも `typeface="BIZ UDPGothic"` に統一する |
+| 文字サイズ | 非空白ランの `sz="1399"`（13.99 pt） | 補足ラベルなら `sz="1400"` 以上にする。単独本文は `sz="2800"` 以上にして、収まらなければ文章を削るかページを分ける |
+| 自動縮小 | `sz="1400"` と `a:normAutofit fontScale="50000"` によって7 pt相当になる | 文章を削るかページを分け、縮小率を含めたサイズを14 pt以上にする。属性だけを変更せず描画後の収まりも確認する |
+| グリッド整合 | `grid:title` の x が1ページ目は `648000`、2ページ目は `648001` | 固定枠なら x を `648000` に揃える。意図的に異なるレイアウトなら図形名を分ける |
+
+### 回帰テストの実行
+
+`pytest` のある環境で次を実行する。テストは一時ディレクトリに最小の検査用パッケージを生成し、
+正常系・壊したサンプル・境界値・終了コードを確認する。PowerPoint で開けることを検証する描画用サンプルではない。
+表のセル・グループ内図形のスタイル、Fallback のない拡張、`inject-morph` の出力、
+グラフ／SmartArt の未検査通知と圧縮データ・エンコーディングの読み取り失敗も回帰対象とする。
+ネットワーク、PowerPoint、LibreOffice は使わない。
+
+```sh
+python3 -m pytest plugins/pptx-design/tests -q
+```
+
 ## 動作環境
 
 - `morph_helper.py`、`flatten_handout.py`、および `render_qa.py --text-only` は `python3`（標準ライブラリのみ）で動作し、追加パッケージを必要としない
+- `ooxml_check.py` も `python3` の標準ライブラリのみを使う
 - `render_qa.py` による PNG 画像書き出しには、Windows では Microsoft PowerPoint、Linux / macOS では LibreOffice（`soffice`）と `pdftoppm`（poppler-utils）を使う
 
 ## ライセンス
