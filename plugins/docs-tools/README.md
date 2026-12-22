@@ -65,6 +65,7 @@ Claude Code の会話の記録 (`~/.claude/projects/` 配下の JSONL) と `lib/
 | `skills/session-recall/scripts/session-recall.sh` | 今の案件のディレクトリの会話の記録 (`~/.claude/projects/` の下の JSONL とサブエージェントの記録) を読み、依頼者の入力・Claude の応答・ツールの呼び出し・ツールの結果から語を含む箇所を新しい順に出す。各行の `cwd` が案件のディレクトリの下にある行だけを使い、秘匿値らしい値は伏せ字にする |
 | `lib/transcript.py` | `session-recall.sh` と `code-origin.sh` が使う、会話の記録を読む共通の処理 |
 | `tests/run.sh` | 同梱スクリプトの検査。`tests/fixtures/` の文書を `precheck.sh` に通し、同じ括弧の繰り返しと読点の検知の出力を期待値と比べる。`skills/doc-structure/samples/` の見本を `outline-check.py` に通し、当たりの件数を期待値と比べる。`tests/fixtures/transcripts/` の会話の記録で、`session-recall.sh` (ほかの案件の記録を読まないこと、配列形式のツールの結果、別ファイルに保存された結果、秘匿値の伏せ字) と `code-origin.sh` (出どころの区分、どこにも出ていない行) の出力を期待値と比べる。リポジトリの直下から `bash plugins/docs-tools/tests/run.sh` で実行する |
+| `tests/test_outline_check.py` | `outline-check.py` の回帰テスト。合格・違反・境界値の文書をテスト内で作り、当たりの全文と件数を比べる。リポジトリの直下から `python3 -m pytest plugins/docs-tools/tests` で実行する (`pytest` が要る) |
 | `skills/work-log/SKILL.md` | 当日の作業ログ `work-log-YYYYMMDD.md` の作成・追記。書式と定型の記録 (判断や文面の根拠になった実行の、実行した人・日時・場所・対象と範囲・原文・結果の要点・元の結果を含む) |
 | `skills/codex-review/SKILL.md` | 成果物のクロスレビューを Codex CLI へ依頼する手順。ハングを避ける実行形 |
 | `skills/gemini-review/SKILL.md` | 成果物のクロスレビューを Antigravity CLI (agy、Gemini) へ依頼する手順。資料の本文を指示文に入れ、道具を使わせずに講評を受け取る実行形 |
@@ -83,6 +84,84 @@ OpenAI のサービスへ送るため、利用者が明示して呼んだとき�
 harness-ja プラグインは任意の併用先。併用すると、送付文面の禁止語と内部表現は hook が編集時にも
 検査し、案件固有の禁止語は `.claude/harness.json` の `draftPrecheck.bannedTerms` に置ける。
 単体でも全 Skill とエージェントは動く。
+
+## 記事構成の検査
+
+リポジトリの直下で次を実行すると、当たりと件数だけを表示できる。`grep` を外すと、章の一覧や字数も出る。
+
+```sh
+python3 plugins/docs-tools/skills/doc-structure/scripts/outline-check.py article.md --type explanation \
+  | grep -E '^(\[当たり\]|当たり:)'
+```
+
+`outline-check.py` の終了コードは、当たりがあっても 0 になる。合否は終了コードでなく、当たりの行で判断する。
+
+合格例:
+
+```markdown
+# 監視の説明
+
+監視の仕組みを、収集と通知に分けて説明する。
+
+- 収集の方法
+- 通知の経路
+
+## 収集の方法
+
+エージェントが値を集める。
+
+### 集める間隔
+
+60秒ごとに集める。
+
+## 通知の経路
+
+担当者へメールを送る。
+```
+
+```text
+当たり: 0件
+```
+
+違反例:
+
+```markdown
+# 監視の説明
+
+監視の仕組みを、収集と通知に分けて説明する。
+
+- 収集の方法
+- 通知の経路
+
+## 収集の方法
+
+- エージェントが値を集める
+
+#### 集める間隔
+
+60秒ごとに集める。
+
+## 通知の経路（メール）
+
+担当者へメールを送る。
+```
+
+```text
+[当たり] 章の結論の1文が無い章: 収集の方法
+[当たり] 見出し「通知の経路（メール）」に括弧の注記があります
+[当たり] 見出しの階層が1つ飛んでいます: 「収集の方法」→「集める間隔」
+当たり: 3件
+```
+
+違反例を次のように直すと、合格例になる。
+
+| 当たり | 直し方 |
+|---|---|
+| 章の結論の1文が無い | 章の最初の箇条書きを「エージェントが値を集める。」の1文にする |
+| 見出しに括弧の注記がある | 見出しを「通知の経路」にし、注記の中身は本文に書く |
+| 見出しの階層が飛んでいる | `##` の直下の `####` を `###` にする |
+
+コードブロックの中の `#` で始まる行は、見出しとして数えない。
 
 ## ライセンス
 
