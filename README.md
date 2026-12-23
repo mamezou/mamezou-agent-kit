@@ -5,7 +5,7 @@ mamezou が公開している AI エージェント向けの Skill・エージ�
 | プラグイン | 種類 | 働き |
 |---|---|---|
 | [harness-ja](plugins/harness-ja/) | hook | クラウド変更コマンド(az / aws / cdk)は、手順書の Read と `[change-go: <案件>]` だけの行がなければ実行させない。`.claude/` 配下の書き換えは、`[harness-go]` だけの行がなければ実行させない。人に届く送信・投稿のツールは既定で止め、送付文面の内部パスやローカル拡張子も止める。正式資料向けの語彙・日付検査は任意。hook の変更案を、過去の会話の記録で試してから入れる道具を含む |
-| [architecture-diagram](plugins/architecture-diagram/) | Skill | 構成図を draw.io で描くときの手順・原則・チェックリスト・テンプレート(AWS / Azure / オンプレミス) |
+| [architecture-diagram](plugins/architecture-diagram/) | Skill | 構成図を draw.io で描くときの手順・原則・チェックリスト・テンプレート(AWS / Azure / ハイブリッド / オンプレミス)と、図の検査スクリプト |
 | [pptx-design](plugins/pptx-design/) | Skill | PowerPoint(.pptx)の視覚設計・ネイティブ図表・変形(Morph)と微小距離アニメーション制御・見せる資料から配る資料への変換・Copilot in PowerPoint 用カスタムスキル出力 |
 | [docs-tools](plugins/docs-tools/) | エージェント + Skill | 文書作業の分担。差分レビュー・リポジトリ調査の読み取り専用エージェント、長い資料の構成の骨子と点検、計画の図解ページ作成、送付文面の実例利用と型と送付前チェック、作業ログ、前のセッションの会話の記録の検索、Codex CLI / Antigravity CLI (Gemini) へのクロスレビュー依頼 |
 
@@ -82,6 +82,8 @@ python3 -m pytest tests
 
 たとえば `plugins/pptx-design/.claude-plugin/plugin.json` の `version` を `0.1` にすると、`test_manifest_version_is_semver[pptx-design]` が失敗します。
 検査項目の詳細と検出できないことは、`tests/test_plugin_manifests.py` の冒頭に書いてあります。
+
+`tests/test_architecture_diagram_patterns.py` は、architecture-diagram の構成テンプレートの XML、必須要素、境界の内外の配置と親子関係、障害時に残る経路を検査します。
 
 各プラグインのスクリプトの回帰テストは、各プラグインの README を参照してください。
 
