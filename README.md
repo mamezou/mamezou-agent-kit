@@ -64,6 +64,27 @@ cp -r mamezou-agent-kit/plugins/architecture-diagram ~/.agents/skills/architectu
 Antigravity CLI(`agy`)では、`agy plugin install mamezou-agent-kit/plugins/docs-tools` のようにプラグインディレクトリ単位での導入もできます。
 詳細は各プラグインの README を参照してください。
 
+## テスト
+
+リポジトリの直下で次を実行すると、各プラグインのマニフェストと `SKILL.md` の整合性を検査できます。
+Python 3.9 以上と `pytest` が要ります。テストはリポジトリ内のファイルだけを読み、ネットワークへは接続しません。
+
+```sh
+python3 -m pytest tests
+```
+
+主な検査項目は次のとおりです。
+
+- 各プラグインの `plugin.json` が JSON として読め、`name`・`version`(SemVer 形式)・`description` を持つ
+- `plugin.json` の `license`、各プラグインの `LICENSE`、README のライセンス表記が、リポジトリ直下と同じ Apache-2.0
+- 各 `SKILL.md` のフロントマターに `name` と `description` があり、`name` がディレクトリ名と同じ
+- `marketplace.json` の記載と hook が参照するパスが、各プラグインの実体と一致する
+
+たとえば `plugins/pptx-design/.claude-plugin/plugin.json` の `version` を `0.1` にすると、`test_manifest_version_is_semver[pptx-design]` が失敗します。
+検査項目の詳細と検出できないことは、`tests/test_plugin_manifests.py` の冒頭に書いてあります。
+
+各プラグインのスクリプトの回帰テストは、各プラグインの README を参照してください。
+
 ## 動作環境
 
 - Linux(bash、GNU coreutils、`jq`)。macOS は未検証
