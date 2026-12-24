@@ -5,9 +5,9 @@ mamezou が公開している AI エージェント向けの Skill・エージ�
 | プラグイン | 種類 | 働き |
 |---|---|---|
 | [harness-ja](plugins/harness-ja/) | hook | クラウド変更コマンド(az / aws / cdk)は、手順書の Read と `[change-go: <案件>]` だけの行がなければ実行させない。`.claude/` 配下の書き換えは、`[harness-go]` だけの行がなければ実行させない。人に届く送信・投稿のツールは既定で止め、送付文面の内部パスやローカル拡張子も止める。正式資料向けの語彙・日付検査は任意。hook の変更案を、過去の会話の記録で試してから入れる道具を含む |
-| [architecture-diagram](plugins/architecture-diagram/) | Skill | 構成図を draw.io で描くときの手順・原則・チェックリスト・テンプレート(AWS / Azure / オンプレミス) |
+| [architecture-diagram](plugins/architecture-diagram/) | Skill | 構成図を draw.io で描くときの手順・原則・チェックリスト・テンプレート(AWS / Azure / ハイブリッド / オンプレミス)と、図の検査スクリプト |
 | [pptx-design](plugins/pptx-design/) | Skill | PowerPoint(.pptx)の視覚設計・ネイティブ図表・変形(Morph)と微小距離アニメーション制御・見せる資料から配る資料への変換・Copilot in PowerPoint 用カスタムスキル出力 |
-| [docs-tools](plugins/docs-tools/) | エージェント + Skill | 文書作業の分担。差分レビュー・リポジトリ調査の読み取り専用エージェント、長い資料の構成の骨子と点検、設計判断の記録(ADR)の作成と検査、計画の図解ページ作成、送付文面の実例利用と型と送付前チェック、作業ログ、前のセッションの会話の記録の検索、Codex CLI / Antigravity CLI (Gemini) へのクロスレビュー依頼 |
+| [docs-tools](plugins/docs-tools/) | エージェント + Skill | 文書作業の分担。差分レビュー・リポジトリ調査の読み取り専用エージェント、長い資料の構成の骨子と点検、設計判断の記録(ADR)の作成と検査 (`adr-writer`)、個人を責めない (blameless) 形式の障害報告書 (ポストモーテム) の作成と構成検査 (`write-postmortem`)、計画の図解ページ作成、送付文面の実例利用と型と送付前チェック、作業ログ、前のセッションの会話の記録の検索、Codex CLI / Antigravity CLI (Gemini) へのクロスレビュー依頼 |
 
 hook は操作と応答を検査して止める道具、Skill は作業のときに読み込まれる知識、エージェントは調査やレビューを引き受ける読み取り専用の分担先です。
 エージェントごとの対応範囲は次のとおりです。
@@ -56,6 +56,7 @@ cp -r mamezou-agent-kit/plugins/architecture-diagram .github/skills/architecture
 cp -r mamezou-agent-kit/plugins/pptx-design .github/skills/pptx-design
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/doc-structure .github/skills/doc-structure
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/adr-writer .github/skills/adr-writer
+cp -r mamezou-agent-kit/plugins/docs-tools/skills/write-postmortem .github/skills/write-postmortem
 
 # 例: Codex / Antigravity / Copilot 共通の個人ディレクトリ(~/.agents/skills/)へ置く場合
 mkdir -p ~/.agents/skills
@@ -64,6 +65,33 @@ cp -r mamezou-agent-kit/plugins/architecture-diagram ~/.agents/skills/architectu
 
 Antigravity CLI(`agy`)では、`agy plugin install mamezou-agent-kit/plugins/docs-tools` のようにプラグインディレクトリ単位での導入もできます。
 詳細は各プラグインの README を参照してください。
+
+### 障害報告書の作成(docs-tools の write-postmortem)
+
+`write-postmortem` は、障害の事実メモから、個人を責めない(blameless)形式の障害報告書(ポストモーテム)を作る Skill です。
+テンプレート(`templates/postmortem.md`)を複製して、概要・影響範囲・タイムライン・根本原因・対応・再発防止策の6章を埋めます。
+架空の Web サービスの障害を題材にした完成サンプル(`samples/postmortem-sample.md`)が、書き方の見本になります。
+書き終えたら、同梱の検査スクリプトで、章の欠落、タイムラインの時刻の形式、担当と期限のない再発防止策、個人を責める表現(役割名を使った書き方と、改行をまたぐ文を含む)、未記入の印、テンプレートの説明文の消し忘れを確かめます。
+
+作成手順はどのエージェントでも同じで、置き場と呼び方だけが違います。
+
+| エージェント | 配置先 | 呼び方 |
+|---|---|---|
+| Claude Code | docs-tools プラグインを導入する(手動なら `.claude/skills/write-postmortem/`) | `/docs-tools:write-postmortem`(手動配置では `/write-postmortem`) |
+| OpenAI Codex | `.agents/skills/write-postmortem/` または `~/.agents/skills/write-postmortem/` | 「write-postmortem の Skill で、この事実メモから障害報告書を作って」のように依頼する |
+| Google Antigravity | `.agents/skills/write-postmortem/` または `~/.gemini/config/skills/write-postmortem/` | 同上 |
+| GitHub Copilot | `.github/skills/write-postmortem/` または `~/.copilot/skills/write-postmortem/` | 同上 |
+
+検査スクリプトは python3(標準ライブラリだけ)で動き、ネットワークへは接続しません。違反がなければ終了コード 0、違反があれば 1 を返します。
+
+```sh
+# 例: Codex / Antigravity 向けにプロジェクトへ置き、書いた報告書を検査する
+mkdir -p .agents/skills
+cp -r mamezou-agent-kit/plugins/docs-tools/skills/write-postmortem .agents/skills/write-postmortem
+python3 .agents/skills/write-postmortem/scripts/postmortem-check.py postmortem-20260310.md
+```
+
+検出できることとできないことは、`plugins/docs-tools/skills/write-postmortem/SKILL.md` の「検査スクリプト」の節にあります。
 
 ## テスト
 
@@ -83,6 +111,8 @@ python3 -m pytest tests
 
 たとえば `plugins/pptx-design/.claude-plugin/plugin.json` の `version` を `0.1` にすると、`test_manifest_version_is_semver[pptx-design]` が失敗します。
 検査項目の詳細と検出できないことは、`tests/test_plugin_manifests.py` の冒頭に書いてあります。
+
+`tests/test_architecture_diagram_patterns.py` は、architecture-diagram の構成テンプレートの XML、必須要素、境界の内外の配置と親子関係、障害時に残る経路を検査します。
 
 各プラグインのスクリプトの回帰テストは、各プラグインの README を参照してください。
 

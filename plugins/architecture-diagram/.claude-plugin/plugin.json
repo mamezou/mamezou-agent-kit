@@ -1,12 +1,12 @@
 {
   "name": "architecture-diagram",
-  "version": "1.2.9",
-  "description": "判断に使える構成図を draw.io で描くための Skill。AI 生成にありがちな装飾を排し、目的と実在する境界から描く。AWS / Azure / オンプレミス(事務所・自宅のネットワーク)対応",
+  "version": "1.3.0",
+  "description": "判断に使える構成図を draw.io で描くための Skill。AI 生成にありがちな装飾を排し、目的と実在する境界から描く。AWS / Azure / ハイブリッド / オンプレミス(事務所・自宅のネットワーク)対応。構成テンプレートと図の検査スクリプト付き",
   "author": {
     "name": "mamezou"
   },
   "homepage": "https://github.com/mamezou/mamezou-agent-kit",
   "repository": "https://github.com/mamezou/mamezou-agent-kit",
   "license": "Apache-2.0",
-  "keywords": ["diagram", "drawio", "aws", "azure", "onprem", "network", "japanese"]
+  "keywords": ["diagram", "drawio", "aws", "azure", "onprem", "hybrid", "network", "japanese"]
 }
