@@ -1,6 +1,6 @@
 # docs-tools
 
-日本語で文書を作る作業を分担するためのエージェント 2 本と Skill 11 本。
+日本語で文書を作る作業を分担するためのエージェント 2 本と Skill 12 本。
 調査とレビューを読み取り専用のサブエージェントへ渡し、本体は判断と統合に専念する。送付文面は
 実例と型を使って作り、送る前に機械検査・情報保護の確認・依頼との照合を行う。長文の正式資料や
 公開前記事では、必要に応じて `docs-tools:doc-review` に1回だけ通し読みや原資料照合を頼む。
@@ -36,6 +36,7 @@ cp -r mamezou-agent-kit/plugins/docs-tools/skills/draft-precheck .github/skills/
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/plan-visual-page .github/skills/
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/adr-writer .github/skills/
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/write-postmortem .github/skills/
+cp -r mamezou-agent-kit/plugins/docs-tools/skills/runbook-writer .github/skills/
 ```
 
 skills ディレクトリへの個別コピーで使う場合、Claude Code 形式のサブエージェント定義 (`agents/*.md`) は読み込まれないため、レビューや原資料調査はメインのエージェント自身で行う。
@@ -70,7 +71,7 @@ Claude Code の会話の記録 (`~/.claude/projects/` 配下の JSONL) と `lib/
 | `skills/session-recall/SKILL.md` | 前のセッションの会話の記録を語で探す手順と、結果の扱い (元の資料を探す手がかりで、根拠にしない。見つからないことを「行わなかった」根拠にしない) |
 | `skills/session-recall/scripts/session-recall.sh` | 今の案件のディレクトリの会話の記録 (`~/.claude/projects/` の下の JSONL とサブエージェントの記録) を読み、依頼者の入力・Claude の応答・ツールの呼び出し・ツールの結果から語を含む箇所を新しい順に出す。各行の `cwd` が案件のディレクトリの下にある行だけを使い、秘匿値らしい値は伏せ字にする |
 | `lib/transcript.py` | `session-recall.sh` と `code-origin.sh` が使う、会話の記録を読む共通の処理 |
-| `tests/run.sh` | 同梱スクリプトの検査。`tests/fixtures/` の文書を `precheck.sh` に通し、同じ括弧の繰り返しと読点の検知の出力を期待値と比べる。`skills/doc-structure/samples/` の見本を `outline-check.py` に通し、当たりの件数を期待値と比べる。`tests/fixtures/transcripts/` の会話の記録で、`session-recall.sh` (ほかの案件の記録を読まないこと、配列形式のツールの結果、別ファイルに保存された結果、秘匿値の伏せ字) と `code-origin.sh` (出どころの区分、どこにも出ていない行) の出力を期待値と比べる。`skills/adr-writer/samples/` の見本と、それを壊したものを `adr-check.py` に通し、終了コードと一覧を確かめる。`skills/write-postmortem/` の完成サンプルが `postmortem-check.py` を合格し、`tests/fixtures/postmortem-bad.md` と、完成サンプルから章・時刻・担当・期限を壊した文書と、個人を責める文 (役割名を使った文、改行をまたぐ文) やテンプレートの説明文を足した文書が不合格になり、不等号の組・「摂氏」・物の処分・セルの中の `\|` を足した文書が合格することを確かめる。リポジトリの直下から `bash plugins/docs-tools/tests/run.sh` で実行する |
+| `tests/run.sh` | 同梱スクリプトの検査。`tests/fixtures/` の文書を `precheck.sh` に通し、同じ括弧の繰り返しと読点の検知の出力を期待値と比べる。`skills/doc-structure/samples/` の見本を `outline-check.py` に通し、当たりの件数を期待値と比べる。`tests/fixtures/transcripts/` の会話の記録で、`session-recall.sh` (ほかの案件の記録を読まないこと、配列形式のツールの結果、別ファイルに保存された結果、秘匿値の伏せ字) と `code-origin.sh` (出どころの区分、どこにも出ていない行) の出力を期待値と比べる。`skills/adr-writer/samples/` の見本と、それを壊したものを `adr-check.py` に通し、終了コードと一覧を確かめる。`skills/write-postmortem/` の完成サンプルが `postmortem-check.py` を合格し、`tests/fixtures/postmortem-bad.md` と、完成サンプルから章・時刻・担当・期限を壊した文書と、個人を責める文 (役割名を使った文、改行をまたぐ文) やテンプレートの説明文を足した文書が不合格になり、不等号の組・「摂氏」・物の処分・セルの中の `\|` を足した文書が合格することを確かめる。`skills/runbook-writer/` の完成サンプルが `runbook-check.py` を合格し、`tests/fixtures/runbook-bad.md` と、完成サンプルから章と必須の列の値を壊した文書と、コードブロックに未記入の印を足した文書が不合格になり、不等号の組を足した文書が合格することを確かめる。リポジトリの直下から `bash plugins/docs-tools/tests/run.sh` で実行する |
 | `tests/test_outline_check.py` | `outline-check.py` の回帰テスト。合格・違反・境界値の文書をテスト内で作り、当たりの全文と件数を比べる。リポジトリの直下から `python3 -m pytest plugins/docs-tools/tests` で実行する (`pytest` が要る) |
 | `tests/test_adr_check.py` | `adr-check.py` と ADR の見本・テンプレートのテスト。見本の合格と一覧の全文、見本を 1 か所ずつ壊したときの誤りを確かめる。実行方法は `test_outline_check.py` と同じ |
 | `skills/work-log/SKILL.md` | 当日の作業ログ `work-log-YYYYMMDD.md` の作成・追記。書式と定型の記録 (判断や文面の根拠になった実行の、実行した人・日時・場所・対象と範囲・原文・結果の要点・元の結果を含む) |
@@ -83,6 +84,11 @@ Claude Code の会話の記録 (`~/.claude/projects/` 配下の JSONL) と `lib/
 | `skills/write-postmortem/samples/postmortem-sample.md` | 架空の Web サービス (予約サイト) の障害を題材にした完成サンプル |
 | `skills/write-postmortem/scripts/postmortem-check.py` | 報告書の機械検査。`postmortem-check.py <報告書>` で単体でも実行できる。必須の6章の欠落と順、タイムラインの時刻の形式 (YYYY-MM-DD HH:MM) と並び順と時間帯、再発防止策の担当と期限 (YYYY-MM-DD)、人を敬称で呼ぶ表記と個人を責める表現 (役割名を使った書き方と、改行をまたぐ文を含む)、未記入の印、テンプレートの説明文 (行頭が `>` の引用) の消し忘れを見る。違反がなければ 0、違反があれば 1、読めないファイルなら 2 で終わる |
 | `tests/test_postmortem_check.py` | `postmortem-check.py` の回帰テスト。完成サンプルを1か所ずつ書き換えた文書で、違反の文言と終了コードを比べる。リポジトリの直下から `python3 -m pytest plugins/docs-tools/tests` で実行する |
+| `skills/runbook-writer/SKILL.md` | サービス運用者が障害対応・定常運用・エスカレーションの手順を統一形式の Runbook (運用手順書) として整備する手順。入力にする資料、作成手順、必須の9章 (目的、適用範囲、監視ポイント、初動対応、エスカレーション、復旧手順、ロールバック、関係者連絡、参照先) の書き方、Claude Code / Codex / Antigravity / Copilot ごとの置き場と呼び方 |
+| `skills/runbook-writer/templates/runbook.md` | Runbook のテンプレート。必須の9章、運用の前提の表、章ごとの書き方の説明 |
+| `skills/runbook-writer/samples/runbook-sample.md` | 架空の Web サービス (予約サイト) の本番運用を題材にした記入済みサンプル。監視の値、初動、連絡順、復旧、ロールバック、関係者、参照先を具体例で示す |
+| `skills/runbook-writer/scripts/runbook-check.py` | Runbook の機械検査。`runbook-check.py <Runbook>` で単体でも実行できる。必須の9章の欠落と順、章の中身、運用の前提の表、監視ポイント・初動対応・エスカレーション・関係者連絡の必須の列と空欄、未記入の印、テンプレートの説明文 (行頭が `>` の引用) の消し忘れを見る。違反がなければ 0、違反があれば 1、読めないファイルなら 2 で終わる |
+| `tests/test_runbook_check.py` | `runbook-check.py` の回帰テスト。完成サンプルを1か所ずつ書き換えた文書で、違反の文言と終了コードを比べ、README の不良例の出力例を実際の出力の全文と比べる。実行方法は `test_postmortem_check.py` と同じ |
 
 `skills/codex-review` は Codex CLI (`codex`) を別途インストールした環境で使う。対象ファイルの内容を
 OpenAI のサービスへ送るため、利用者が明示して呼んだときだけ使い、機密を含む成果物には使わない。
@@ -90,7 +96,7 @@ OpenAI のサービスへ送るため、利用者が明示して呼んだとき�
 `skills/doc-structure` の仕上げのレビューも、資料を外部のサービスへ送る。顧客の資料、未公開の設計の情報、秘密の値、
 個人の情報を含む資料は、外部の CLI に送ってよいと依頼者が決めているときだけ送る。CLI が無い環境では、レビューを行わずに進める。
 `skills/plan-visual-page` は、外部通信なしのスタンドアロン HTML を既定の出力とし、環境を問わず使える。共有用の PDF を書き出すときは Python の playwright と Chromium または Google Chrome が要る。claude.ai Artifact へ公開するときだけ `reference/adapters/claude-artifact.md` を使う。
-`skills/session-recall` と、`skills/draft-precheck` のコードの出どころの表示と、`skills/doc-structure` と `skills/adr-writer` の機械の検査と、`skills/write-postmortem` の報告書の検査は、python3 (標準ライブラリだけ) を使う。
+`skills/session-recall` と、`skills/draft-precheck` のコードの出どころの表示と、`skills/doc-structure` と `skills/adr-writer` の機械の検査と、`skills/write-postmortem` の報告書の検査と、`skills/runbook-writer` の Runbook の検査は、python3 (標準ライブラリだけ) を使う。
 ほかの Skill とエージェントは追加のコマンドを必要としない。
 
 harness-ja プラグインは任意の併用先。併用すると、送付文面の禁止語と内部表現は hook が編集時にも
@@ -186,6 +192,46 @@ python3 plugins/docs-tools/skills/doc-structure/scripts/outline-check.py article
 | 見出しの階層が飛んでいる | `##` の直下の `####` を `###` にする |
 
 コードブロックの中の `#` で始まる行は、見出しとして数えない。
+
+## Runbook の作成と検査 (runbook-writer)
+
+`skills/runbook-writer` は、障害対応・定常運用・エスカレーションの手順を統一形式の Runbook (運用手順書) として整備する Skill。
+テンプレートを複製して必須の9章 (目的、適用範囲、監視ポイント、初動対応、エスカレーション、復旧手順、ロールバック、関係者連絡、参照先) を埋め、同梱の検査スクリプトで違反が 0 件になるまで直す。
+完成サンプルは架空の予約サイトの本番運用を題材にし、監視の値、初動の操作、連絡順、復旧とロールバックの判断、関係者への連絡、参照先を具体例で示す。
+手順は Claude Code、Codex、Antigravity、GitHub Copilot で同じで、置き場と呼び方だけが違う。
+
+| エージェント | 置き場 | 呼び方 |
+|---|---|---|
+| Claude Code | プラグインを導入する。手動なら `.claude/skills/runbook-writer/` | `/docs-tools:runbook-writer` (手動配置では `/runbook-writer`) |
+| OpenAI Codex | `.agents/skills/runbook-writer/` または `~/.agents/skills/runbook-writer/` | 依頼文で Skill の名前を挙げる |
+| Google Antigravity | `.agents/skills/runbook-writer/` または `~/.gemini/config/skills/runbook-writer/` | 依頼文で Skill の名前を挙げる |
+| GitHub Copilot | `.github/skills/runbook-writer/` または `~/.copilot/skills/runbook-writer/` | 依頼文で Skill の名前を挙げる |
+
+リポジトリの直下で次を実行すると、完成サンプルを検査できる。違反の行は `[NG]` で始まり、最後に件数が出る。
+
+```sh
+python3 plugins/docs-tools/skills/runbook-writer/scripts/runbook-check.py \
+  plugins/docs-tools/skills/runbook-writer/samples/runbook-sample.md
+# 検査: plugins/docs-tools/skills/runbook-writer/samples/runbook-sample.md
+# NG: 0件
+
+python3 plugins/docs-tools/skills/runbook-writer/scripts/runbook-check.py \
+  plugins/docs-tools/tests/fixtures/runbook-bad.md
+# 検査: plugins/docs-tools/tests/fixtures/runbook-bad.md
+# [NG] 必須の章「適用範囲」がありません
+# [NG] 3行目: 運用の前提の表に「対象環境」がありません
+# [NG] 7行目: 最終更新日「2026年3月12日」が 2026-03-12 の形式 (YYYY-MM-DD) の実在する日付ではありません
+# [NG] 11行目: 未記入の印「TODO」が残っています
+# [NG] 13行目: テンプレートの書き方の説明 (行頭が「>」の引用) が残っています。消す。人の発言などを引用するときは、コードブロックに入れる
+# [NG] 17行目: 章「監視ポイント」の表に必須の列「正常値」、「警報の宛先」がありません
+# [NG] 25行目: 未記入の印「<サービス名>」が残っています
+# [NG] 27行目: エスカレーションの表に行がありません
+# [NG] 44行目: 関係者連絡の表の1行目で「連絡先」が空です
+# NG: 9件
+```
+
+`runbook-check.py` は、違反がなければ 0、違反があれば 1 で終わるため、CI や hook の合否に使える。
+コマンドが実際の環境で動くか、監視の値が運用の実態に合うか、連絡先が今も使えるかは検出できない。検出できることとできないことの全部は、`skills/runbook-writer/SKILL.md` の「検査スクリプト」の節にある。
 
 ## 障害報告書の作成と検査 (write-postmortem)
 

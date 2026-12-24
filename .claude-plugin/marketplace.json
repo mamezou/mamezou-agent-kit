@@ -27,7 +27,7 @@
     {
       "name": "docs-tools",
       "source": "./plugins/docs-tools",
-      "description": "日本語の文書作業を分担するエージェントと Skill。レビュー、リポジトリ調査、長い資料の構成と作成、設計判断の記録 (ADR) の作成と検査 (adr-writer)、blameless 形式の障害報告書 (ポストモーテム) の作成と構成検査 (write-postmortem)、送付文面の作成と送付前チェック、作業ログ、前のセッションの会話の記録の検索、外部 CLI へのクロスレビュー依頼",
+      "description": "日本語の文書作業を分担するエージェントと Skill。レビュー、リポジトリ調査、長い資料の構成と作成、設計判断の記録 (ADR) の作成と検査 (adr-writer)、blameless 形式の障害報告書 (ポストモーテム) の作成と構成検査 (write-postmortem)、障害対応・定常運用・エスカレーションの手順を統一形式で整備する Runbook の作成と構成検査 (runbook-writer)、送付文面の作成と送付前チェック、作業ログ、前のセッションの会話の記録の検索、外部 CLI へのクロスレビュー依頼",
       "category": "productivity"
     }
   ]
