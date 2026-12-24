@@ -27,10 +27,47 @@ description: クラウドとオンプレミス(事務所・自宅)の構成図�
 5. 接続線をすべて引く。線種と動作ラベルで経路を区別し、複数の線種を使うなら凡例を置く
 6. 装飾を引く。白背景、直角、細線。説明文は本文側へ移す。色は意味を決めた線と枠だけに使う
 7. `.drawio` を保存する。XMLの書き方、線の接続点、線の経路とラベルは `${CLAUDE_SKILL_DIR}/references/drawio.md` に従う。
+   `python3 "${CLAUDE_SKILL_DIR}/scripts/check-drawio.py" <図>` でidの参照、枠との親子関係、フォント、凡例を検査し、
    `bash "${CLAUDE_SKILL_DIR}/scripts/export-png.sh" <図>` でPNGを書き出し、画像を自分で開いて「確認」の項目を見る。
    最後に、図だけを見て判断事項に答えられるか確かめる
 8. 完了時にユーザーへ伝える。PNGを書き出して目で確認したか、構成にあるが描かなかった要素、分からず省いた値、ガイドの表になかった要素(検索して使ったアイコン、箱で描いた要素)、
    判断に迷った箇所、ガイドが完了時に伝えるよう求める事項
+
+## テンプレートの選択
+
+判断事項に合うテンプレートがあれば写して使う。写した後、実構成にない要素を消し、名称と値を替える。
+
+| 判断したいこと | テンプレート(`${CLAUDE_SKILL_DIR}/assets/patterns/`) |
+|---|---|
+| AWS で 1 つの AZ が止まっても処理が続くか | `aws-multi-az.drawio` |
+| Azure で 1 つのゾーンが止まっても処理が続くか | `azure-zone-redundant.drawio` |
+| オンプレミスとの回線が止まったとき、どの経路に移るか(ExpressRoute と VPN) | `hybrid-expressroute-vpn.drawio` |
+| 上のどれでもない。オンプレミスだけの図 | 「参照」の `template-*.drawio` から組み立てる |
+
+AWS とオンプレミスのハイブリッドは `aws-multi-az.drawio` から始める。
+使う前に `${CLAUDE_SKILL_DIR}/references/patterns.md` を読む。要素の差し替え方もここにある。
+
+## 配置・凡例・命名の規約
+
+- 可用性ゾーン: AWS は AZ の枠の中にサブネットを置く。Azure はサブネットがゾーンをまたぐため、サブネットの中にゾーンの枠を置く
+- ロードバランサー: AWS は VPC の中、AZ の枠の外に 1 つ。Azure の Application Gateway は専用サブネットの中
+- 親子関係: 枠の中の要素は `parent` をその枠の id にし、座標を枠の左上からの値で書く。枠を動かすと中身も動く
+- WAF: 通信経路に挟まない。VPC / VNet の外に置き、関連付け先へ破線を引く。凡例に「通信は通らない」と書く
+- DB とキュー: マネージドサービスは VPC / VNet の外に置く。RDS と Aurora は DB 用サブネットの中。閉域接続は、AWS は VPC エンドポイント、Azure は Private Endpoint をサブネットの中に描いて経由させる。省略して注記で済ませない
+- 接続手段: AWS のインターネットゲートウェイと仮想プライベートゲートウェイは、中心を VPC の枠の線に合わせる。Azure のゲートウェイは `GatewaySubnet` の中。拠点はクラウドの枠の外、左側
+- 凡例: 線種が 2 つ以上なら右下に置き、注記とは行を分ける。図で使った線種だけを同じ色・太さ・破線で載せる。常用の経路は実線、予備の経路は破線
+- 命名: id は `subnet-app-a`、`alb-label`、`edge-alb-web-a` の形。枠のラベルは名称と CIDR。実環境の名称があれば優先する
+
+## セキュリティと可用性の確認
+
+描いた後、図から次に答えられるかを見る。実構成が満たしていなければ、図を理想の形に描き替えず、完了時に指摘として伝える。
+
+- [ ] インターネットから入る経路が、WAF を関連付けたロードバランサーを通る
+- [ ] アプリと DB が、インターネットから直接届くサブネットにない
+- [ ] DB とキューへの経路が閉域か公開か分かる
+- [ ] 1 つのゾーンを隠しても、入口から DB までの経路がつながる
+- [ ] DB の待機系の場所、またはゾーン冗長であることが分かる
+- [ ] 拠点との接続に予備の経路があるか、ないことが分かる
 
 ## ルール
 
@@ -130,4 +167,6 @@ AI生成の判定基準ではない。目的を決めずに描くと人の図に
 | オンプレミス・自宅のネットワーク図を描く前に読み、描いた後に確認する。レビューする | `${CLAUDE_SKILL_DIR}/references/onprem-checklist.md` |
 | フォント、PNG書き出し、XMLの書き方、線の接続点と経路、既存の図を直す | `${CLAUDE_SKILL_DIR}/references/drawio.md` |
 | AWS・Azureで、ガイドの表にないアイコンの名前を探す | `bash "${CLAUDE_SKILL_DIR}/scripts/find-icon.sh" <aws または azure> <語>` |
+| 構成テンプレートを使う、配置・凡例・命名の規約の詳細、セキュリティと可用性の観点 | `${CLAUDE_SKILL_DIR}/references/patterns.md` |
+| 図のXMLを検査する。`--profile` を付けると、VPC、LB、WAF、DB、キューなどの要素がそろっているかも見る | `python3 "${CLAUDE_SKILL_DIR}/scripts/check-drawio.py" [--profile aws\|azure\|hybrid] <input.drawio>` |
 | PNGを書き出す | `bash "${CLAUDE_SKILL_DIR}/scripts/export-png.sh" <input.drawio> [output.png]` |

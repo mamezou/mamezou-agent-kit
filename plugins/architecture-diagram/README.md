@@ -63,10 +63,38 @@ cp -r mamezou-agent-kit/plugins/architecture-diagram ~/.claude/skills/architectu
 
 読み手は事務所の IT 担当者。来客用 Wi-Fi の端末が、業務 PC と NAS に届かないかを判断する。
 
+## 構成テンプレート
+
+`assets/patterns/` に、写して使うテンプレートがある。VPC / VNet、サブネット、可用性ゾーン、ロードバランサー、WAF、DB、キュー、拠点との接続が入っている。
+枠と中身は draw.io の親子関係にしてあり、枠を動かすと中のアイコンと線も動く。
+
+| ファイル | 判断できること |
+|---|---|
+| `aws-multi-az.drawio` | AWS で 1 つの AZ が止まっても処理が続くか |
+| `azure-zone-redundant.drawio` | Azure で 1 つのゾーンが止まっても処理が続くか |
+| `hybrid-expressroute-vpn.drawio` | ExpressRoute が止まったとき、サイト間 VPN に移れるか |
+
+選び方、配置・凡例・命名の規約、要素の差し替え方は `references/patterns.md` にある。
+PNG は同梱していない。draw.io で開くか、`scripts/export-png.sh` で書き出す。
+
+描いた図は次のコマンドで検査できる。`python3` の標準ライブラリだけで動き、ネットワークへは接続しない。
+
+```sh
+python3 plugins/architecture-diagram/scripts/check-drawio.py --profile aws <図の .drawio>
+```
+
+XML の破損、id の参照切れ、フォント指定の漏れ、凡例にない線種、枠の中にあるのに枠の子になっていない要素を報告する。`--profile`(`aws`、`azure`、`hybrid`)を付けると、上に挙げた要素の不足も報告する。
+文字や線の重なりは検査できないため、PNG を目で確認する。
+
+テンプレートと検査スクリプトのテストは、リポジトリの直下で `python3 -m pytest tests/test_architecture_diagram_patterns.py` を実行する。
+
 ## 中身
 
 | パス | 内容 |
 |---|---|
+| `assets/patterns/` | 構成テンプレート(AWS、Azure、ハイブリッド) |
+| `references/patterns.md` | 構成テンプレートの選択基準、配置・凡例・命名の規約、セキュリティと可用性の観点、差し替え方 |
+| `scripts/check-drawio.py` | 図の XML、参照、フォント、凡例、必要な要素を検査する |
 | `SKILL.md` | 手順、原則、AI っぽい図の癖と直し方、AI に描かせる指示の型、確認項目 |
 | `references/principles.md` | 図全般の原則、デザイン、フォント、SVG 埋め込み、公開前チェック |
 | `references/aws-guide.md` | AWS 公式の色、グループ、アイコン、サービスごとの描き方、アイコン名の表、レイアウト |
