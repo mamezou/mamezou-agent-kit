@@ -7,6 +7,9 @@
 # skills/adr-writer/samples/ の見本と、それを壊したものを adr-check.py に通し、終了コードと一覧を見る。
 # skills/write-postmortem/ の完成サンプルとテンプレート、tests/fixtures/postmortem-bad.md、完成サンプルを
 # 1か所ずつ壊した文書と、誤検知しやすい文を足した文書を postmortem-check.py に通し、終了コードと違反の文言を期待値と比べる。
+# skills/runbook-writer/ の完成サンプルとテンプレート、tests/fixtures/runbook-bad.md、完成サンプルを壊した文書を
+# runbook-check.py に通し、必須の章と表、未記入の印、説明文の消し忘れの検査を確かめる。ヒアドキュメント、
+# リダイレクト、比較式、型の引数、矢印、HTML 要素を足した文書が合格し、その近くの本物の置き換え印は出ることも確かめる。
 # 末尾に PASS / FAIL 件数を出し、FAIL が 1 件でもあれば exit 1。
 #
 # 使い方: bash tests/run.sh   (リポジトリ内のどのディレクトリからでも実行できる)
@@ -450,6 +453,128 @@ expect_rc "PM-37 不等号の組、摂氏、物の処分は違反にしない" 0
 
 out=$(pm_variant escaped-pipe 's/上限の 8 割を超えたら警報を出す |/上限の 8 割を超えたら警報を出す (宛先は運用 \\| 基盤) |/')
 expect_rc "PM-38 表のセルの中の \\| で列がずれない" 0 $?
+
+# --- runbook-check.py ---
+# 完成サンプルが合格し、tests/fixtures/runbook-bad.md と、完成サンプルを壊した文書が不合格になることを確かめる
+RBCHECK="$ROOT/skills/runbook-writer/scripts/runbook-check.py"
+RBSAMPLE="$ROOT/skills/runbook-writer/samples/runbook-sample.md"
+RBTEMPLATE="$ROOT/skills/runbook-writer/templates/runbook.md"
+RBBAD="$SCRIPT_DIR/fixtures/runbook-bad.md"
+for f in "$RBCHECK" "$RBSAMPLE" "$RBTEMPLATE" "$RBBAD"; do
+  if [[ ! -f "$f" ]]; then
+    echo "ファイルが見つかりません: $f" >&2
+    exit 1
+  fi
+done
+
+out=$(python3 "$RBCHECK" "$RBSAMPLE" 2>&1)
+expect_rc "RB-1 完成サンプルは 0 で終わる" 0 $?
+expect "RB-2 完成サンプルの違反は 0 件" has "NG: 0件" "$out"
+rb_sample=$(cat "$RBSAMPLE")
+expect "RB-2a キャッシュの警報は一次当番にも届く" has '| キャッシュのヒット率 | 90% 以上 | 70% を 10 分間下回る | 監視ダッシュボードの「Cache hit rate」 | `booking-oncall`、`booking-infra` |' "$rb_sample"
+expect "RB-2b 障害の宣言に応答時間の条件がある" has 'API の応答時間 (95 パーセンタイル) が 2 秒を 10 分間超える' "$rb_sample"
+expect "RB-2c 接続数を絞る操作に失敗したときの行動がある" has '5 分待っても接続数が下がらない、または予約の確定の合成監視が 2 回連続で失敗したときは直ちに 100% へ戻し' "$rb_sample"
+expect "RB-2d 投稿権限は投稿可の表示で確かめる" has '自分の役割が `booking-incident` に「投稿可」として登録されている' "$rb_sample"
+expect "RB-2e 内線は役割の代表番号と分かる" has '役割の代表番号である内線 5300' "$rb_sample"
+
+out=$(python3 "$RBCHECK" "$RBBAD" 2>&1)
+expect_rc "RB-3 不良例は 1 で終わる" 1 $?
+expect "RB-4 不良例の欠けた章を出す" has "必須の章「適用範囲」がありません" "$out"
+expect "RB-5 不良例の運用の前提の欠落を出す" has "運用の前提の表に「対象環境」がありません" "$out"
+expect "RB-6 不良例の日付の違反を出す" has "最終更新日「2026年3月12日」が" "$out"
+expect "RB-7 不良例の表の列の欠落を出す" has "章「監視ポイント」の表に必須の列「正常値」、「警報の宛先」がありません" "$out"
+expect "RB-8 不良例の空の表を出す" has "エスカレーションの表に行がありません" "$out"
+expect "RB-9 不良例の空の連絡先を出す" has "関係者連絡の表の1行目で「連絡先」が空です" "$out"
+expect "RB-10 不良例の未記入の印を出す" has "未記入の印「TODO」が残っています" "$out"
+expect "RB-11 不良例の置き換え印を出す" has "未記入の印「<サービス名>」が残っています" "$out"
+expect "RB-12 不良例の説明文の消し忘れを出す" has "テンプレートの書き方の説明 (行頭が「>」の引用) が残っています" "$out"
+
+# rb_variant <名前> <sed の式>: 完成サンプルを sed で1か所壊して検査する
+rb_variant() {
+  sed -e "$2" "$RBSAMPLE" > "$work/rb-$1.md"
+  python3 "$RBCHECK" "$work/rb-$1.md" 2>&1
+}
+
+out=$(rb_variant no-rollback 's/^## ロールバック$/## 巻き戻し/')
+expect_rc "RB-13 ロールバックの章を変えると 1 で終わる" 1 $?
+expect "RB-14 ロールバックの章の欠落を出す" has "必須の章「ロールバック」がありません" "$out"
+
+out=$(rb_variant empty-normal 's/| API の 5xx エラー率 | 1% 未満 |/| API の 5xx エラー率 |  |/')
+expect_rc "RB-15 必須の列が空なら 1 で終わる" 1 $?
+expect "RB-16 空の正常値を出す" has "監視ポイントの表の1行目で「正常値」が空です" "$out"
+
+cp "$RBSAMPLE" "$work/rb-code.md"
+printf '
+```text
+TODO deploy <service-name>
+```
+' >> "$work/rb-code.md"
+out=$(python3 "$RBCHECK" "$work/rb-code.md" 2>&1)
+expect_rc "RB-17 コマンドの写しに未記入の印があれば 1 で終わる" 1 $?
+expect "RB-18 コードブロックの TODO を出す" has "未記入の印「TODO」が残っています" "$out"
+expect "RB-19 コードブロックの置き換え印を出す" has "未記入の印「<service-name>」が残っています" "$out"
+
+cp "$RBSAMPLE" "$work/rb-inequality.md"
+printf '
+復旧の判定は、エラー率 < 1%% で、応答時間 > 3 秒の要求が 0 件の状態が 15 分間続くこととした。
+補助の判定は、エラー率が <1%% で応答時間が >3秒の要求を使うこととした。
+' >> "$work/rb-inequality.md"
+out=$(python3 "$RBCHECK" "$work/rb-inequality.md" 2>&1)
+expect_rc "RB-20 不等号の組は置き換え印にしない" 0 $?
+
+cp "$RBSAMPLE" "$work/rb-legit.md"
+cat >> "$work/rb-legit.md" <<'RBEOF'
+
+```sh
+cat <<EOF > /etc/booking/app.conf
+mode=readonly
+EOF
+psql booking <input.sql >out.log 2>&1
+```
+
+集計は `awk "$3<5 && $4>1"` で行う。型は `List<String>` と `Map<String, Object>` である。
+経路は API <-> DB で、しきい値は値 <= 5 と >= 3 の間とする。<100 件 で応答が >2 秒 のときに見直す。
+<kbd>Ctrl</kbd> と <BR> を使う。
+
+<details>
+<summary>補足</summary>
+
+補足の手順。
+
+</details>
+RBEOF
+out=$(python3 "$RBCHECK" "$work/rb-legit.md" 2>&1)
+expect_rc "RB-20a ヒアドキュメント、リダイレクト、比較式、型、矢印、HTML 要素は置き換え印にしない" 0 $?
+expect "RB-20b 正当な記号を足しても違反は 0 件" has "NG: 0件" "$out"
+
+cp "$work/rb-legit.md" "$work/rb-real.md"
+cat >> "$work/rb-real.md" <<'RBEOF'
+
+```sh
+kubectl -n <namespace> rollout restart deploy/<service-name>
+curl -H "Authorization: Bearer <your-token>"
+```
+
+設定を <変更後の値> にし、<担当者> が TBD のまま確かめる。
+RBEOF
+out=$(python3 "$RBCHECK" "$work/rb-real.md" 2>&1)
+expect_rc "RB-20c 正当な記号の近くの本物の置き換え印は 1 で終わる" 1 $?
+expect "RB-20d コードブロックの <namespace> を出す" has "未記入の印「<namespace>」が残っています" "$out"
+expect "RB-20e コードブロックの <service-name> を出す" has "未記入の印「<service-name>」が残っています" "$out"
+expect "RB-20f コードブロックの <your-token> を出す" has "未記入の印「<your-token>」が残っています" "$out"
+expect "RB-20g 日本語の <変更後の値> を出す" has "未記入の印「<変更後の値>」が残っています" "$out"
+expect "RB-20h 日本語の <担当者> を出す" has "未記入の印「<担当者>」が残っています" "$out"
+expect "RB-20i TBD を出す" has "未記入の印「TBD」が残っています" "$out"
+expect "RB-20j 違反は置き換え印の 6 件だけ" has "NG: 6件" "$out"
+
+out=$(python3 "$RBCHECK" "$RBTEMPLATE" 2>&1)
+expect_rc "RB-21 テンプレートは未記入のため 1 で終わる" 1 $?
+expect "RB-22 テンプレートに必須の9章がそろっている" not "必須の章" "$out"
+expect "RB-23 テンプレートの置き換え印を出す" has "未記入の印「<サービス名>」が残っています" "$out"
+expect "RB-24 テンプレートの説明文の消し忘れを出す" has "テンプレートの書き方の説明 (行頭が「>」の引用) が残っています" "$out"
+
+python3 "$RBCHECK" "$work/no-such-runbook.md" > /dev/null 2>&1
+expect_rc "RB-25 Runbook がなければ 2 で終わる" 2 $?
 
 echo
 echo "PASS ${pass} / FAIL ${fail}"
