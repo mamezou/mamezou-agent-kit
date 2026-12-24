@@ -1,6 +1,6 @@
 # docs-tools
 
-日本語で文書を作る作業を分担するためのエージェント 2 本と Skill 10 本。
+日本語で文書を作る作業を分担するためのエージェント 2 本と Skill 11 本。
 調査とレビューを読み取り専用のサブエージェントへ渡し、本体は判断と統合に専念する。送付文面は
 実例と型を使って作り、送る前に機械検査・情報保護の確認・依頼との照合を行う。長文の正式資料や
 公開前記事では、必要に応じて `docs-tools:doc-review` に1回だけ通し読みや原資料照合を頼む。
@@ -34,6 +34,7 @@ mkdir -p .github/skills
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/doc-structure .github/skills/
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/draft-precheck .github/skills/
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/plan-visual-page .github/skills/
+cp -r mamezou-agent-kit/plugins/docs-tools/skills/adr-writer .github/skills/
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/write-postmortem .github/skills/
 ```
 
@@ -58,6 +59,10 @@ Claude Code の会話の記録 (`~/.claude/projects/` 配下の JSONL) と `lib/
 | `skills/doc-structure/references/cross-review.md` | 仕上げに、別のモデルで動く CLI (Codex CLI、Antigravity CLI、Devin CLI) へ構成のレビューを頼む手順。送ってよい資料の確認、依頼文、実行、変更が無いことの確認、指摘の扱い、失敗したとき。Devin CLI の手順は、最後まで通った実績がまだ無い |
 | `skills/doc-structure/samples/decision-*.md` | 判断を求める資料の、直す前と直した後の見本。架空の題材 |
 | `skills/doc-structure/scripts/outline-check.py` | 書いた後の機械の検査。`outline-check.py <資料> --type <decision、record、runbook、explanation>` で単体でも実行できる。先頭の YAML frontmatter と `結論` 節にも対応し、骨組み、冒頭の一覧と章の対応、見出し、章ごとの字数と表、同じ数値の重なり、手順書の要素を見る。止めない (終了コードは常に 0)。当たりは 1 件ずつ現物で判定する |
+| `skills/adr-writer/SKILL.md` | 技術選定や構成変更の判断を ADR (設計判断の記録) に残す手順。聞き取る項目、選択肢の比較、事実・推測・未確認の書き分け、見直し条件、既存の ADR を置き換える手順。特定のエージェントの機能を使わない |
+| `skills/adr-writer/templates/adr-*.md` | ADR のテンプレート 2 本。影響が小さい判断の軽量版 (`adr-light.md`) と、判断基準や戻し方も残す詳細版 (`adr-full.md`) |
+| `skills/adr-writer/samples/*.md` | 架空の備品予約システムを題材にした記入済みの ADR 3 本。クラウド構成の選定、認証方式の選定、クラウド構成の決定の置き換え |
+| `skills/adr-writer/scripts/adr-check.py` | ADR の機械検査と一覧の生成。`adr-check.py <ADR の置き場>` で単体でも実行できる。必須項目の欠落、使えないステータス、番号の重複、置き換え関係の不整合があると 1 で終わり、合格すると一覧の Markdown を出す |
 | `skills/draft-precheck/SKILL.md` | 送付前・公開前チェック。同梱スクリプトの機械検査、情報保護の確認、コードブロックの各行の出どころ確認を行い、用途別プロファイル (internal / external-message / deliverable / article) で検出の扱いを決める。`doc-review` は長文の正式資料や公開前記事で必要に応じて1回だけ使う |
 | `skills/draft-precheck/references/*.md` | 用途別プロファイル 4 本。社内 Slack・内部メモ (`internal`)、先方宛て Teams・メール短文 (`external-message`)、納品資料・正式な共有ページ (`deliverable`)、技術ブログ記事 (`article`) ごとの確認項目 |
 | `skills/draft-precheck/scripts/precheck.sh` | 機械検査の本体。`precheck.sh <ファイル>` で単体でも実行できる。1 文 60 字・読点が 2 つ以上の文・予告の文・同じ形の文の連続・物や事柄を主語にしがちな文末の検知は、行頭が `\|` の表の行とコードブロックを数えない。同じ括弧の繰り返しは、表の行も数える。`precheck.sh --slides <ファイル>` はスライドの文用で、同じ括弧の繰り返し・長い識別子の繰り返し・バイト数を出さず、題材しだいで誤検知になる項目の見出しに「(スライド: 要確認)」を付ける |
@@ -65,8 +70,9 @@ Claude Code の会話の記録 (`~/.claude/projects/` 配下の JSONL) と `lib/
 | `skills/session-recall/SKILL.md` | 前のセッションの会話の記録を語で探す手順と、結果の扱い (元の資料を探す手がかりで、根拠にしない。見つからないことを「行わなかった」根拠にしない) |
 | `skills/session-recall/scripts/session-recall.sh` | 今の案件のディレクトリの会話の記録 (`~/.claude/projects/` の下の JSONL とサブエージェントの記録) を読み、依頼者の入力・Claude の応答・ツールの呼び出し・ツールの結果から語を含む箇所を新しい順に出す。各行の `cwd` が案件のディレクトリの下にある行だけを使い、秘匿値らしい値は伏せ字にする |
 | `lib/transcript.py` | `session-recall.sh` と `code-origin.sh` が使う、会話の記録を読む共通の処理 |
-| `tests/run.sh` | 同梱スクリプトの検査。`tests/fixtures/` の文書を `precheck.sh` に通し、同じ括弧の繰り返しと読点の検知の出力を期待値と比べる。`skills/doc-structure/samples/` の見本を `outline-check.py` に通し、当たりの件数を期待値と比べる。`skills/write-postmortem/` の完成サンプルが `postmortem-check.py` を合格し、`tests/fixtures/postmortem-bad.md` と、完成サンプルから章・時刻・担当・期限を壊した文書と、個人を責める文 (役割名を使った文、改行をまたぐ文) やテンプレートの説明文を足した文書が不合格になり、不等号の組・「摂氏」・物の処分・セルの中の `\|` を足した文書が合格することを確かめる。`tests/fixtures/transcripts/` の会話の記録で、`session-recall.sh` (ほかの案件の記録を読まないこと、配列形式のツールの結果、別ファイルに保存された結果、秘匿値の伏せ字) と `code-origin.sh` (出どころの区分、どこにも出ていない行) の出力を期待値と比べる。リポジトリの直下から `bash plugins/docs-tools/tests/run.sh` で実行する |
+| `tests/run.sh` | 同梱スクリプトの検査。`tests/fixtures/` の文書を `precheck.sh` に通し、同じ括弧の繰り返しと読点の検知の出力を期待値と比べる。`skills/doc-structure/samples/` の見本を `outline-check.py` に通し、当たりの件数を期待値と比べる。`tests/fixtures/transcripts/` の会話の記録で、`session-recall.sh` (ほかの案件の記録を読まないこと、配列形式のツールの結果、別ファイルに保存された結果、秘匿値の伏せ字) と `code-origin.sh` (出どころの区分、どこにも出ていない行) の出力を期待値と比べる。`skills/adr-writer/samples/` の見本と、それを壊したものを `adr-check.py` に通し、終了コードと一覧を確かめる。`skills/write-postmortem/` の完成サンプルが `postmortem-check.py` を合格し、`tests/fixtures/postmortem-bad.md` と、完成サンプルから章・時刻・担当・期限を壊した文書と、個人を責める文 (役割名を使った文、改行をまたぐ文) やテンプレートの説明文を足した文書が不合格になり、不等号の組・「摂氏」・物の処分・セルの中の `\|` を足した文書が合格することを確かめる。リポジトリの直下から `bash plugins/docs-tools/tests/run.sh` で実行する |
 | `tests/test_outline_check.py` | `outline-check.py` の回帰テスト。合格・違反・境界値の文書をテスト内で作り、当たりの全文と件数を比べる。リポジトリの直下から `python3 -m pytest plugins/docs-tools/tests` で実行する (`pytest` が要る) |
+| `tests/test_adr_check.py` | `adr-check.py` と ADR の見本・テンプレートのテスト。見本の合格と一覧の全文、見本を 1 か所ずつ壊したときの誤りを確かめる。実行方法は `test_outline_check.py` と同じ |
 | `skills/work-log/SKILL.md` | 当日の作業ログ `work-log-YYYYMMDD.md` の作成・追記。書式と定型の記録 (判断や文面の根拠になった実行の、実行した人・日時・場所・対象と範囲・原文・結果の要点・元の結果を含む) |
 | `skills/codex-review/SKILL.md` | 成果物のクロスレビューを Codex CLI へ依頼する手順。ハングを避ける実行形 |
 | `skills/gemini-review/SKILL.md` | 成果物のクロスレビューを Antigravity CLI (agy、Gemini) へ依頼する手順。資料の本文を指示文に入れ、道具を使わせずに講評を受け取る実行形 |
@@ -84,12 +90,24 @@ OpenAI のサービスへ送るため、利用者が明示して呼んだとき�
 `skills/doc-structure` の仕上げのレビューも、資料を外部のサービスへ送る。顧客の資料、未公開の設計の情報、秘密の値、
 個人の情報を含む資料は、外部の CLI に送ってよいと依頼者が決めているときだけ送る。CLI が無い環境では、レビューを行わずに進める。
 `skills/plan-visual-page` は、外部通信なしのスタンドアロン HTML を既定の出力とし、環境を問わず使える。共有用の PDF を書き出すときは Python の playwright と Chromium または Google Chrome が要る。claude.ai Artifact へ公開するときだけ `reference/adapters/claude-artifact.md` を使う。
-`skills/session-recall` と、`skills/draft-precheck` のコードの出どころの表示と、`skills/doc-structure` の機械の検査と、`skills/write-postmortem` の報告書の検査は、python3 (標準ライブラリだけ) を使う。
+`skills/session-recall` と、`skills/draft-precheck` のコードの出どころの表示と、`skills/doc-structure` と `skills/adr-writer` の機械の検査と、`skills/write-postmortem` の報告書の検査は、python3 (標準ライブラリだけ) を使う。
 ほかの Skill とエージェントは追加のコマンドを必要としない。
 
 harness-ja プラグインは任意の併用先。併用すると、送付文面の禁止語と内部表現は hook が編集時にも
 検査し、案件固有の禁止語は `.claude/harness.json` の `draftPrecheck.bannedTerms` に置ける。
 単体でも全 Skill とエージェントは動く。
+
+## ADR の検査と一覧
+
+リポジトリの直下で次を実行すると、同梱の見本を検査し、ADR の一覧を表示できる。
+
+```sh
+python3 plugins/docs-tools/skills/adr-writer/scripts/adr-check.py plugins/docs-tools/skills/adr-writer/samples
+```
+
+自分のプロジェクトでは、引数を ADR の置き場 (例: `docs/adr`) に変える。`--output docs/adr/README.md` を付けると、
+合格したときだけ一覧をファイルに書き込む。指定したファイルは上書きされる。
+誤りがあると、ファイル名と誤りを標準エラーに出し、終了コード 1 で終わるため、CI の検査にも使える。
 
 ## 記事構成の検査
 

@@ -4,6 +4,7 @@
 # tests/fixtures/transcripts/ の会話の記録を一時ディレクトリへ写し、session-recall.sh と
 # code-origin.sh の出力を期待値と比べる。
 # skills/doc-structure/samples/ の見本を outline-check.py に通し、当たりの件数を期待値と比べる。
+# skills/adr-writer/samples/ の見本と、それを壊したものを adr-check.py に通し、終了コードと一覧を見る。
 # skills/write-postmortem/ の完成サンプルとテンプレート、tests/fixtures/postmortem-bad.md、完成サンプルを
 # 1か所ずつ壊した文書と、誤検知しやすい文を足した文書を postmortem-check.py に通し、終了コードと違反の文言を期待値と比べる。
 # 末尾に PASS / FAIL 件数を出し、FAIL が 1 件でもあれば exit 1。
@@ -340,6 +341,18 @@ out=$(bash "$PRECHECK" "$work/packed-edge.md")
 expect "PK-3 太字閉じやインラインコード内の句点を1行2文と誤検知しない" not "登録しました" "$(awk '/^\[1行に2文以上を詰めた行\]/ { on = 1; next } /^\[/ { on = 0 } on' <<< "$out")"
 expect "NP-1 全角数字・活用形の数予告を検出する" has "６つの手順で進めます" "$(awk '/^\[数を予告する前置き/ { on = 1; next } /^\[/ { on = 0 } on' <<< "$out")"
 expect "NP-2 コードブロック内の数予告は出さない" not "注意点が3つあります" "$(awk '/^\[数を予告する前置き/ { on = 1; next } /^\[/ { on = 0 } on' <<< "$out")"
+
+# --- adr-check.py ---
+ADR_CHECK="$ROOT/skills/adr-writer/scripts/adr-check.py"
+ADR_SAMPLES="$ROOT/skills/adr-writer/samples"
+out=$(python3 "$ADR_CHECK" "$ADR_SAMPLES" 2>&1)
+expect_rc "AD-1 同梱サンプルが検査に合格する" 0 $?
+expect "AD-2 合格すると一覧を出す" has "| [ADR-0003](0003-move-to-managed-containers.md) |" "$out"
+cp -R "$ADR_SAMPLES" "$work/adr"
+sed -i 's/^- ステータス: 置き換え済み$/- ステータス: 承認/' "$work/adr/0001-run-on-single-vm.md"
+out=$(python3 "$ADR_CHECK" "$work/adr" 2>&1)
+expect_rc "AD-3 置き換え関係が不整合なら 1 で終わる" 1 $?
+expect "AD-4 不整合のときは一覧を出さない" not "# ADR 一覧" "$out"
 
 # --- postmortem-check.py ---
 # 完成サンプルが合格し、tests/fixtures/postmortem-bad.md と、完成サンプルを1か所ずつ壊した文書が
