@@ -4,6 +4,8 @@
 # tests/fixtures/transcripts/ の会話の記録を一時ディレクトリへ写し、session-recall.sh と
 # code-origin.sh の出力を期待値と比べる。
 # skills/doc-structure/samples/ の見本を outline-check.py に通し、当たりの件数を期待値と比べる。
+# skills/write-postmortem/ の完成サンプルとテンプレート、tests/fixtures/postmortem-bad.md、完成サンプルを
+# 1か所ずつ壊した文書と、誤検知しやすい文を足した文書を postmortem-check.py に通し、終了コードと違反の文言を期待値と比べる。
 # 末尾に PASS / FAIL 件数を出し、FAIL が 1 件でもあれば exit 1。
 #
 # 使い方: bash tests/run.sh   (リポジトリ内のどのディレクトリからでも実行できる)
@@ -183,7 +185,9 @@ expect "RC-12 置き場の外を指す別ファイルを読まない" has "$NOHI
 
 out=$(recall MARKER-SECRET)
 expect "RC-13 名前で分かる値を伏せ字にする" has "password=***" "$out"
-for secret in Hunter2pass abcdefghijklmnop123 AKIAABCDEFGHIJKLMNOP S3cretPw 'abc123def==' MIIEpkeymaterial; do
+# 架空の AWS アクセスキーは、秘密情報の検査に誤って当たらないよう2つに分けて書き、ここでつなぐ
+fake_aws_key="AKIA""ABCDEFGHIJKLMNOP"
+for secret in Hunter2pass abcdefghijklmnop123 "$fake_aws_key" S3cretPw 'abc123def==' MIIEpkeymaterial; do
   expect "RC-14 秘匿値を出さない ($secret)" not "$secret" "$out"
 done
 
@@ -336,6 +340,103 @@ out=$(bash "$PRECHECK" "$work/packed-edge.md")
 expect "PK-3 太字閉じやインラインコード内の句点を1行2文と誤検知しない" not "登録しました" "$(awk '/^\[1行に2文以上を詰めた行\]/ { on = 1; next } /^\[/ { on = 0 } on' <<< "$out")"
 expect "NP-1 全角数字・活用形の数予告を検出する" has "６つの手順で進めます" "$(awk '/^\[数を予告する前置き/ { on = 1; next } /^\[/ { on = 0 } on' <<< "$out")"
 expect "NP-2 コードブロック内の数予告は出さない" not "注意点が3つあります" "$(awk '/^\[数を予告する前置き/ { on = 1; next } /^\[/ { on = 0 } on' <<< "$out")"
+
+# --- postmortem-check.py ---
+# 完成サンプルが合格し、tests/fixtures/postmortem-bad.md と、完成サンプルを1か所ずつ壊した文書が
+# 不合格になることを確かめる
+PMCHECK="$ROOT/skills/write-postmortem/scripts/postmortem-check.py"
+PMSAMPLE="$ROOT/skills/write-postmortem/samples/postmortem-sample.md"
+PMTEMPLATE="$ROOT/skills/write-postmortem/templates/postmortem.md"
+PMBAD="$SCRIPT_DIR/fixtures/postmortem-bad.md"
+for f in "$PMCHECK" "$PMSAMPLE" "$PMTEMPLATE" "$PMBAD"; do
+  if [[ ! -f "$f" ]]; then
+    echo "ファイルが見つかりません: $f" >&2
+    exit 1
+  fi
+done
+
+out=$(python3 "$PMCHECK" "$PMSAMPLE" 2>&1)
+expect_rc "PM-1 完成サンプルは 0 で終わる" 0 $?
+expect "PM-2 完成サンプルの違反は 0 件" has "NG: 0件" "$out"
+
+out=$(python3 "$PMCHECK" "$PMBAD" 2>&1)
+expect_rc "PM-3 不良例は 1 で終わる" 1 $?
+expect "PM-4 不良例の欠けた章を出す" has "必須の章「影響範囲」がありません" "$out"
+expect "PM-5 不良例の時間帯の書き忘れを出す" has "タイムラインに時間帯 (JST、UTC など) が書いてありません" "$out"
+expect "PM-6 不良例の時刻の形式の違反を出す" has "タイムラインの時刻「9:52」が" "$out"
+expect "PM-7 不良例の担当のない再発防止策を出す" has "再発防止策「設定の変更のレビューを徹底する」に担当がありません" "$out"
+expect "PM-8 不良例の期限のない再発防止策を出す" has "再発防止策「設定の変更のレビューを徹底する」に期限がありません" "$out"
+expect "PM-9 不良例の日付でない期限を出す" has "再発防止策「接続数を監視する」の期限「TODO」が" "$out"
+expect "PM-10 不良例の個人を責める表現を出す" has "個人を責める表現があります (「田中さん」と「怠った」)" "$out"
+expect "PM-11 不良例の未記入の印を出す" has "未記入の印「TODO」が残っています" "$out"
+
+# pm_variant <名前> <sed の式>: 完成サンプルを sed で1か所壊して検査する
+pm_variant() {
+  sed -e "$2" "$PMSAMPLE" > "$work/pm-$1.md"
+  python3 "$PMCHECK" "$work/pm-$1.md" 2>&1
+}
+
+out=$(pm_variant no-cause '/^## 根本原因$/,/^## 対応$/{/^## 対応$/!d;}')
+expect_rc "PM-12 根本原因の章を消すと 1 で終わる" 1 $?
+expect "PM-13 根本原因の章の欠落を出す" has "必須の章「根本原因」がありません" "$out"
+expect "PM-14 根本原因の章の欠落だけを出す" has "NG: 1件" "$out"
+
+out=$(pm_variant bad-time 's/^| 2026-03-10 09:52 |/| 09:52 |/')
+expect_rc "PM-15 日付のない時刻は 1 で終わる" 1 $?
+expect "PM-16 日付のない時刻を出す" has "タイムラインの時刻「09:52」が" "$out"
+
+out=$(pm_variant time-order 's/^| 2026-03-10 09:58 |/| 2026-03-10 09:20 |/')
+expect "PM-17 古い順でない時刻を出す" has "タイムラインの時刻「2026-03-10 09:20」が前の行より前です" "$out"
+
+out=$(pm_variant no-owner 's/| 運用チーム | 2026-03-20 |/|  | 2026-03-20 |/')
+expect_rc "PM-18 担当のない再発防止策は 1 で終わる" 1 $?
+expect "PM-19 担当のない再発防止策を出す" has "に担当がありません" "$out"
+
+out=$(pm_variant no-due 's/| 2026-04-30 |/| 未定 |/')
+expect_rc "PM-20 期限が日付でない再発防止策は 1 で終わる" 1 $?
+expect "PM-21 期限が日付でない再発防止策を出す" has "の期限「未定」が" "$out"
+
+out=$(pm_variant blame 's/根本の原因である。$/根本の原因である。当番の作業者のミスで設定が変わった。/')
+expect_rc "PM-22 個人を責める文は 1 で終わる" 1 $?
+expect "PM-23 個人を責める文を出す" has "個人を責める表現があります (「作業者」と「ミス」)" "$out"
+
+out=$(pm_variant named-owner 's/| 品質保証チーム |/| 山田さん |/')
+expect "PM-24 担当の個人名を出す" has "個人を敬称で呼んでいます (「山田さん」)" "$out"
+
+cp "$PMSAMPLE" "$work/pm-code.md"
+printf '\n```text\n田中さんのミスで止まった。TODO\n```\n' >> "$work/pm-code.md"
+out=$(python3 "$PMCHECK" "$work/pm-code.md" 2>&1)
+expect_rc "PM-25 コードブロックの中は検査しない" 0 $?
+
+out=$(python3 "$PMCHECK" "$PMTEMPLATE" 2>&1)
+expect "PM-26 テンプレートに必須の6章がそろっている" not "必須の章" "$out"
+expect "PM-27 テンプレートに未記入の印がない" not "未記入の印" "$out"
+expect "PM-28 テンプレートの説明文の消し忘れを出す" has "テンプレートの書き方の説明 (行頭が「>」の引用) が残っています" "$out"
+expect "PM-28b テンプレートの空の表を出す" has "タイムラインの表に行がありません" "$out"
+
+python3 "$PMCHECK" "$work/no-such-report.md" > /dev/null 2>&1
+expect_rc "PM-29 報告書がなければ 2 で終わる" 2 $?
+
+out=$(pm_variant duty-blame 's/根本の原因である。$/根本の原因である。当番の運用担当が確認を怠った。/')
+expect_rc "PM-30 役割名で個人を責める文は 1 で終わる" 1 $?
+expect "PM-31 役割名で個人を責める文を出す" has "個人を責める表現があります (「当番」と「怠った」)" "$out"
+
+out=$(pm_variant neglect 's/根本の原因である。$/根本の原因である。設定の確認を怠った。/')
+expect "PM-32 人を指す語のない「怠った」を出す" has "個人を責める表現「怠った」があります" "$out"
+
+out=$(pm_variant across-lines 's/根本の原因である。$/根本の原因である。担当者が\n設定の確認を怠った。/')
+expect_rc "PM-33 改行をまたいで個人を責める文は 1 で終わる" 1 $?
+expect "PM-34 改行をまたいで個人を責める文を出す" has "個人を責める表現があります (「担当者」と「怠った」)" "$out"
+
+out=$(pm_variant leftover-quote 's/^## 概要$/## 概要\n\n> 3 から 5 文で書く。/')
+expect_rc "PM-35 説明文の消し忘れは 1 で終わる" 1 $?
+expect "PM-36 説明文の消し忘れを出す" has "テンプレートの書き方の説明 (行頭が「>」の引用) が残っています" "$out"
+
+out=$(pm_variant not-blame 's/^## 概要$/## 概要\n\n復旧の判定は、エラー率 < 1% で、応答時間 > 3 秒の要求が 0 件の状態が 1 時間続くこととした。\nサーバー室の温度は摂氏 24 度だった。当番の運用担当が、障害の後に旧サーバーを処分した。/')
+expect_rc "PM-37 不等号の組、摂氏、物の処分は違反にしない" 0 $?
+
+out=$(pm_variant escaped-pipe 's/上限の 8 割を超えたら警報を出す |/上限の 8 割を超えたら警報を出す (宛先は運用 \\| 基盤) |/')
+expect_rc "PM-38 表のセルの中の \\| で列がずれない" 0 $?
 
 echo
 echo "PASS ${pass} / FAIL ${fail}"
