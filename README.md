@@ -4,7 +4,7 @@ mamezou が公開している AI エージェント向けの Skill・エージ�
 
 | プラグイン | 種類 | 働き |
 |---|---|---|
-| [harness-ja](plugins/harness-ja/) | hook | クラウド変更コマンド(az / aws / cdk)は、手順書の Read と `[change-go: <案件>]` だけの行がなければ実行させない。`.claude/` 配下の書き換えは、`[harness-go]` だけの行がなければ実行させない。人に届く送信・投稿のツールは既定で止め、送付文面の内部パスやローカル拡張子も止める。正式資料向けの語彙・日付検査は任意。hook の変更案を、過去の会話の記録で試してから入れる道具を含む |
+| [harness-ja](plugins/harness-ja/) | hook + Skill | クラウド変更コマンド(az / aws / cdk)は、手順書の Read と `[change-go: <案件>]` だけの行がなければ実行させない。`.claude/` 配下の書き換えは、`[harness-go]` だけの行がなければ実行させない。人に届く送信・投稿のツールは既定で止め、送付文面の内部パスやローカル拡張子も止める。正式資料向けの語彙・日付検査は任意。hook の変更案を、過去の会話の記録で試してから入れる道具を含む。変更後の自己検証 Skill と脅威モデル・安全境界文書の導入 Skill を含む |
 | [architecture-diagram](plugins/architecture-diagram/) | Skill | 構成図を draw.io で描くときの手順・原則・チェックリスト・テンプレート(AWS / Azure / ハイブリッド / オンプレミス)と、図の検査スクリプト |
 | [pptx-design](plugins/pptx-design/) | Skill | PowerPoint(.pptx)の視覚設計・ネイティブ図表・変形(Morph)と微小距離アニメーション制御・見せる資料から配る資料への変換・Copilot in PowerPoint 用カスタムスキル出力 |
 | [docs-tools](plugins/docs-tools/) | エージェント + Skill | 文書作業の分担。差分レビュー・リポジトリ調査の読み取り専用エージェント、長い資料の構成の骨子と点検、計画の図解ページ作成、送付文面の実例利用と型と送付前チェック、作業ログ、前のセッションの会話の記録の検索、Codex CLI / Antigravity CLI (Gemini) へのクロスレビュー依頼、個人を責めない (blameless) 形式の障害報告書 (ポストモーテム) の作成と構成検査 (`write-postmortem`) |
@@ -14,7 +14,7 @@ hook は操作と応答を検査して止める道具、Skill は作業のとき
 
 - `architecture-diagram`・`pptx-design`: `SKILL.md` 形式(Agent Skills)に対応する各種エージェントで利用できます
 - `docs-tools`: 収録 Skill は各種エージェントで利用できます。サブエージェント定義(`agents/`)と、Claude Code の会話の記録を読む機能(`session-recall`、`draft-precheck` の `code-origin.sh`)は Claude Code 前提です
-- `harness-ja`: Claude Code の hook 仕様と `.claude/harness.json` を前提とした Claude Code 専用プラグインです
+- `harness-ja`: hook と `harness-init`・`harness-review`・`project-rules` は Claude Code 専用です。自己検証スキルを配置する `verify-init` と、指示ファイルを削ぎ落としつつ安全境界を整理する `security-model` は各種エージェントで利用できます
 
 ## インストール
 
@@ -45,7 +45,7 @@ harness-ja の導入後、利用者は利用側プロジェクトで `/harness-j
 | Google Antigravity | `.agents/skills/<スキル名>/` | `~/.gemini/config/skills/<スキル名>/`(または `~/.agents/skills/<スキル名>/`) |
 | Claude Code(手動配置) | `.claude/skills/<スキル名>/` | `~/.claude/skills/<スキル名>/` |
 
-`architecture-diagram` と `pptx-design` はプラグイン直下に `SKILL.md` があるためフォルダごとコピーし、`docs-tools` は `plugins/docs-tools/skills/` 配下の必要な Skill フォルダをコピーします。
+`architecture-diagram` と `pptx-design` はプラグイン直下に `SKILL.md` があるためフォルダごとコピーし、`docs-tools`（`plugins/docs-tools/skills/` 配下）や `harness-ja` の `verify-init`・`security-model`（`plugins/harness-ja/skills/` 配下）は必要な Skill フォルダをコピーします。
 
 ```sh
 git clone https://github.com/mamezou/mamezou-agent-kit
