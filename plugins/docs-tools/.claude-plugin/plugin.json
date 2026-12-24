@@ -1,12 +1,12 @@
 {
   "name": "docs-tools",
-  "version": "0.5.0",
-  "description": "日本語の文書作業を分担するエージェントと Skill。レビュー、リポジトリ調査、長い資料の構成と作成、設計判断の記録 (ADR) の作成と検査 (adr-writer)、blameless 形式の障害報告書 (ポストモーテム) の作成と構成検査 (write-postmortem)、障害対応・オンコール・エスカレーション用の運用 Runbook の作成と構成検査 (runbook-writer)、送付文面の作成と送付前チェック、作業ログ、前のセッションの会話の記録の検索、外部 CLI へのクロスレビュー依頼",
+  "version": "0.6.0",
+  "description": "日本語の文書作業を分担するエージェントと Skill。レビュー、リポジトリ調査、長い資料の構成と作成、設計判断の記録 (ADR) の作成と検査 (adr-writer)、blameless 形式の障害報告書 (ポストモーテム) の作成と構成検査 (write-postmortem)、障害対応・オンコール・エスカレーション用の運用 Runbook の作成と構成検査 (runbook-writer)、構成図や設計書からの脅威モデリング報告書の作成と検査 (threat-model-writer)、送付文面の作成と送付前チェック、作業ログ、前のセッションの会話の記録の検索、外部 CLI へのクロスレビュー依頼",
   "author": {
     "name": "mamezou"
   },
   "homepage": "https://github.com/mamezou/mamezou-agent-kit",
   "repository": "https://github.com/mamezou/mamezou-agent-kit",
   "license": "Apache-2.0",
-  "keywords": ["japanese", "documents", "review", "drafting", "adr", "postmortem", "runbook"]
+  "keywords": ["japanese", "documents", "review", "drafting", "adr", "postmortem", "runbook", "threat-model"]
 }
