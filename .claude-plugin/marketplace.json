@@ -9,7 +9,7 @@
     {
       "name": "harness-ja",
       "source": "./plugins/harness-ja",
-      "description": "クラウド変更・外部送信・設定変更を止める物理安全 hook と、正式資料向けの語彙・日付検査エンジン。hook の変更案を過去の会話の記録で試す道具を含む",
+      "description": "クラウド変更・外部送信・設定変更を止める物理安全 hook と、正式資料向けの語彙・日付検査エンジン。hook の変更案を過去の会話の記録で試す道具、変更後の自己検証 Skill と脅威モデル・安全境界文書の導入 Skill を含む",
       "category": "productivity"
     },
     {

@@ -1,7 +1,7 @@
 {
   "name": "harness-ja",
-  "version": "0.11.0",
-  "description": "クラウド変更・外部送信・設定変更を止める物理安全 hook と、正式資料向けの語彙・日付検査エンジン。必読資料の先読み強制、ツール結果の検査、プロジェクト hook の中継を含む。案件固有の値は利用側の .claude/harness.json で指定する。",
+  "version": "0.12.0",
+  "description": "クラウド変更・外部送信・設定変更を止める物理安全 hook と、正式資料向けの語彙・日付検査エンジン。必読資料の先読み強制、ツール結果の検査、プロジェクト hook の中継、変更後の自己検証 Skill、脅威モデル・安全境界文書の導入 Skill を含む。案件固有の値は利用側の .claude/harness.json で指定する。",
   "author": {
     "name": "mamezou"
   },

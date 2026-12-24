@@ -6,8 +6,8 @@ hook は JSON 出力や決まり文句で Claude を正すものではなく、�
 
 ## 使い方
 
-このプラグインは Claude Code の hook 仕様と会話の記録 (`transcript_path`) を前提とした Claude Code 専用プラグインである。
-他のエージェントの skills ディレクトリへコピーして使う対象ではない。
+- Claude Code 専用: hook と `skills/harness-init`・`skills/harness-review`・`skills/project-rules`。Claude Code の hook 仕様と `.claude/harness.json`・会話の記録 (`transcript_path`) を前提とする
+- 各種エージェントで利用できる: `skills/verify-init`・`skills/security-model`。`SKILL.md` 形式に対応するエージェントへフォルダごとコピーして使える
 
 Claude Code を起動し、marketplace から次の2行で導入する。
 
@@ -43,6 +43,8 @@ Perl 互換の正規表現が使える `grep -P` と `perl` も要る。
 | `skills/harness-init/SKILL.md` | `.claude/harness.json` の初期化 |
 | `skills/harness-review/SKILL.md` | hook や設定の変更案を、過去の会話の記録で試す手順 |
 | `skills/project-rules/SKILL.md` | 本人送信・事実確認・安全な承認境界を中心にしたプロジェクトの決まりの導入手順 |
+| `skills/verify-init/SKILL.md` | 変更後のローカル検査・異常系確認を行う `verify` スキルを対象リポジトリへ配置する手順 (雛形同梱) |
+| `skills/security-model/SKILL.md` | `CLAUDE.md` / `AGENTS.md` の重複を削ぎ落としつつ、必要な案件に安全境界と脅威モデル `docs/SECURITY.md` を整える手順 (雛形同梱) |
 | `tests/run.sh` | 各 hook、`doc-text.sh`、語彙辞書、`replay.sh` の合成テスト |
 
 ## 設定の入口
