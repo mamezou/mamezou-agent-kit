@@ -8,7 +8,8 @@
 # skills/write-postmortem/ の完成サンプルとテンプレート、tests/fixtures/postmortem-bad.md、完成サンプルを
 # 1か所ずつ壊した文書と、誤検知しやすい文を足した文書を postmortem-check.py に通し、終了コードと違反の文言を期待値と比べる。
 # skills/runbook-writer/ の完成サンプルとテンプレート、tests/fixtures/runbook-bad.md、完成サンプルを壊した文書を
-# runbook-check.py に通し、必須の章と表、未記入の印、説明文の消し忘れの検査を確かめる。
+# runbook-check.py に通し、必須の章と表、未記入の印、説明文の消し忘れの検査を確かめる。ヒアドキュメント、
+# リダイレクト、比較式、型の引数、矢印、HTML 要素を足した文書が合格し、その近くの本物の置き換え印は出ることも確かめる。
 # 末尾に PASS / FAIL 件数を出し、FAIL が 1 件でもあれば exit 1。
 #
 # 使い方: bash tests/run.sh   (リポジトリ内のどのディレクトリからでも実行できる)
@@ -520,6 +521,51 @@ printf '
 ' >> "$work/rb-inequality.md"
 out=$(python3 "$RBCHECK" "$work/rb-inequality.md" 2>&1)
 expect_rc "RB-20 不等号の組は置き換え印にしない" 0 $?
+
+cp "$RBSAMPLE" "$work/rb-legit.md"
+cat >> "$work/rb-legit.md" <<'RBEOF'
+
+```sh
+cat <<EOF > /etc/booking/app.conf
+mode=readonly
+EOF
+psql booking <input.sql >out.log 2>&1
+```
+
+集計は `awk "$3<5 && $4>1"` で行う。型は `List<String>` と `Map<String, Object>` である。
+経路は API <-> DB で、しきい値は値 <= 5 と >= 3 の間とする。<100 件 で応答が >2 秒 のときに見直す。
+<kbd>Ctrl</kbd> と <BR> を使う。
+
+<details>
+<summary>補足</summary>
+
+補足の手順。
+
+</details>
+RBEOF
+out=$(python3 "$RBCHECK" "$work/rb-legit.md" 2>&1)
+expect_rc "RB-20a ヒアドキュメント、リダイレクト、比較式、型、矢印、HTML 要素は置き換え印にしない" 0 $?
+expect "RB-20b 正当な記号を足しても違反は 0 件" has "NG: 0件" "$out"
+
+cp "$work/rb-legit.md" "$work/rb-real.md"
+cat >> "$work/rb-real.md" <<'RBEOF'
+
+```sh
+kubectl -n <namespace> rollout restart deploy/<service-name>
+curl -H "Authorization: Bearer <your-token>"
+```
+
+設定を <変更後の値> にし、<担当者> が TBD のまま確かめる。
+RBEOF
+out=$(python3 "$RBCHECK" "$work/rb-real.md" 2>&1)
+expect_rc "RB-20c 正当な記号の近くの本物の置き換え印は 1 で終わる" 1 $?
+expect "RB-20d コードブロックの <namespace> を出す" has "未記入の印「<namespace>」が残っています" "$out"
+expect "RB-20e コードブロックの <service-name> を出す" has "未記入の印「<service-name>」が残っています" "$out"
+expect "RB-20f コードブロックの <your-token> を出す" has "未記入の印「<your-token>」が残っています" "$out"
+expect "RB-20g 日本語の <変更後の値> を出す" has "未記入の印「<変更後の値>」が残っています" "$out"
+expect "RB-20h 日本語の <担当者> を出す" has "未記入の印「<担当者>」が残っています" "$out"
+expect "RB-20i TBD を出す" has "未記入の印「TBD」が残っています" "$out"
+expect "RB-20j 違反は置き換え印の 6 件だけ" has "NG: 6件" "$out"
 
 out=$(python3 "$RBCHECK" "$RBTEMPLATE" 2>&1)
 expect_rc "RB-21 テンプレートは未記入のため 1 で終わる" 1 $?

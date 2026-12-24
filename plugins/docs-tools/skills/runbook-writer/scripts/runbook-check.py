@@ -11,7 +11,9 @@ Markdown の Runbook を読み、次の違反を [NG] の行で出す。標準�
   最終更新日が YYYY-MM-DD の実在する日付でない
 - 監視ポイント、初動対応、エスカレーション、関係者連絡の表に必須の列がない。
   行がない。必須の列が空である
-- TODO、TBD、○○、<サービス名>、<service-name> などの未記入の印が残っている
+- TODO、TBD、○○、<サービス名>、<service-name> などの未記入の印が残っている。
+  ヒアドキュメントとリダイレクト (<<EOF、<input.sql)、比較式 ($3<5、<=、<->、<100 件)、
+  型の引数 (List<String>)、主な HTML 要素 (<kbd>、<BR>、</details>) は印とみなさない
 - テンプレートの書き方の説明 (行頭が「>」の引用) が残っている
 
 章や表の位置を読むときはコードブロックを見ない。未記入の印は、コマンドの写しに残ることがあるため、
@@ -46,15 +48,33 @@ CELL_DELIMITER = re.compile(r"(?<!\\)\|")
 QUOTE = re.compile(r"^ {0,3}>[ \t]?")
 DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
+# 未記入の印とみなす <...> の判定に使う文字の範囲
+JAPANESE = "\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff々〆"
+# Markdown の中で使われる主な HTML 要素。<kbd>、<details> などは印にしない (大文字は印の形に当たらない)
+HTML_TAGS = (
+    "a|abbr|b|blockquote|br|caption|cite|code|dd|del|details|div|dl|dt|em|figcaption|figure"
+    "|h[1-6]|hr|i|img|ins|kbd|li|mark|ol|p|picture|pre|q|s|samp|section|small|span|strong"
+    "|sub|summary|sup|table|tbody|td|th|thead|tr|u|ul|var|wbr"
+)
+# 単位付きの数値。「<1% で」「<100 件 で」のような不等号は印にしない
+NUMBER_WITH_UNIT = r"[0-9]+(?:\.[0-9]+)?[ \t]?(?:%|％|秒|分|時間|件|ms|ミリ秒|台|回|日)"
+# <...> の中に入れない文字。コマンドのリダイレクトと比較式、属性付きの HTML 要素、URL、表の区切りを除く
+NOT_IN_PLACEHOLDER = r"<>\n=/$&\"'`|\\"  # 文字クラスの中に入れる正規表現の断片
+
 PLACEHOLDER = re.compile(
     r"(?<![A-Za-z])(?:TODO|TBD|FIXME|XXX)(?![A-Za-z])"
     r"|未記入|要記入|○○|〇〇|●●|××"
     r"|\{\{[^{}]*\}\}"
-    # <サービス名>、<service-name>、<2026-03-12 の形式の日付> のような印。
-    # 開き括弧の直後の空白と、直後が主な単位付きの数値のときは印にしないため、
-    # 「< 5% で、応答時間 >」「<1% で、応答時間が >3秒」のような不等号の組は印とみなさない。
-    # 閉じの印、主な HTML 要素、URL とメールアドレスの自動リンクは除く
-    r"|<(?![\s/])(?![0-9]+(?:\.[0-9]+)?(?:%|％|秒|分|時間|件|ms|ミリ秒))(?!(?:https?|mailto):)(?![^<>@]{1,60}@)(?!(?:a|br|hr|p|div|span|table|tr|td|th|strong|em|code|pre|details|summary|img|ul|ol|li|blockquote|small|sub|sup|h[1-6])(?:\s|/?>))[^<>]{1,60}>"
+    # <service-name>、<namespace>、<SERVICE_NAME> のような英字の印。
+    # 直前が英数字 (List<string>、$3<5) と、直前が < (<<EOF のヒアドキュメント) のときは印にしない。
+    # PascalCase や大文字だけの1語 (<String>、<BR>) と、主な HTML 要素 (<kbd>、<details>) も除く
+    rf"|(?<![A-Za-z0-9<])<(?!(?i:{HTML_TAGS})>)"
+    r"(?:[a-z][a-z0-9]*(?:[_-][a-z0-9]+)*|[A-Za-z][A-Za-z0-9]*(?:[_-][A-Za-z0-9]+)+)>"
+    # <サービス名>、<変更後の値>、<2026-03-12 の形式の日付> のような日本語を含む印。
+    # 中の空白は許すが、先頭と末尾の空白、先頭の「!」「-」、末尾の「-」は許さない。
+    # このため「< 5% で、応答時間 >」「値 <= 5 と >= 3」「API <-> DB」「<100 件 で … >2 秒」は印にしない
+    rf"|(?<!<)<(?!{NUMBER_WITH_UNIT})(?=[^{NOT_IN_PLACEHOLDER}]*[{JAPANESE}])"
+    rf"[^\s!\-{NOT_IN_PLACEHOLDER}][^{NOT_IN_PLACEHOLDER}]{{0,58}}(?<![\s\-])>"
     r"|＜[^\s＜＞、。,]{1,30}＞"
 )
 

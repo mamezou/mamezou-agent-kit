@@ -223,6 +223,86 @@ def test_placeholders_in_code_blocks_are_detected(tmp_path):
     assert "未記入の印「<service-name>」が残っています" in messages, output
 
 
+# 正当なコマンド、コード、比較、HTML 要素。どれも未記入の印とみなさない
+LEGITIMATE_ANGLE_BRACKETS = """
+## 補足
+
+```sh
+cat <<EOF > /etc/booking/app.conf
+mode=readonly
+EOF
+cat <<-'EOF' | tee /tmp/booking.log
+EOF
+psql booking <input.sql >out.log 2>&1
+```
+
+集計は `awk "$3<5 && $4>1"` で行う。型は `List<String>` と `Map<String, Object>` である。
+経路は API <-> DB で、しきい値は値 <= 5 と >= 3 の間とする。
+<100 件 で応答が >2 秒 のときは、<1% で >3秒 の基準と比べる。
+<kbd>Ctrl</kbd> + <KBD>C</KBD> で止める。改行は <BR> と <br> で書ける。
+
+<details>
+<summary>補足の手順</summary>
+
+<strong>強調</strong> と <https://example.com> と <ops@example.com> も使える。<!-- 注記 -->
+
+</details>
+"""
+
+
+def test_legitimate_angle_brackets_are_allowed(tmp_path):
+    text = SAMPLE.read_text(encoding="utf-8").rstrip("\n") + "\n" + LEGITIMATE_ANGLE_BRACKETS
+    code, messages, output = run_text(tmp_path, text)
+    assert (code, messages) == (0, []), output
+
+
+@pytest.mark.parametrize("line", [
+    pytest.param("cat <<EOF > /etc/booking/app.conf", id="heredoc"),
+    pytest.param("cmd <input.sql >out.log", id="redirect"),
+    pytest.param('`awk "$3<5 && $4>1"`', id="awk-comparison"),
+    pytest.param("`List<String>`", id="generic-type"),
+    pytest.param("`Map<String, Object>`", id="generic-two-types"),
+    pytest.param("API <-> DB", id="arrow"),
+    pytest.param("値 <= 5 と >= 3", id="comparison-signs"),
+    pytest.param("<100 件 で … >2 秒", id="number-with-unit"),
+    pytest.param("<kbd>Ctrl</kbd>", id="kbd"),
+    pytest.param("<BR>", id="uppercase-br"),
+    pytest.param("<details>", id="details-open"),
+    pytest.param("</details>", id="details-close"),
+])
+def test_placeholder_pattern_ignores_legitimate_text(line):
+    module = load_module()
+    assert [m.group(0) for m in module.PLACEHOLDER.finditer(line)] == []
+
+
+@pytest.mark.parametrize("line, expected", [
+    pytest.param("kubectl -n <namespace> rollout restart deploy/<service-name>", ["<namespace>", "<service-name>"], id="kebab-in-command"),
+    pytest.param('curl -H "Authorization: Bearer <your-token>"', ["<your-token>"], id="token-in-quotes"),
+    pytest.param("--token=<your-token>", ["<your-token>"], id="after-equals"),
+    pytest.param("<SERVICE_NAME> と <service_name>", ["<SERVICE_NAME>", "<service_name>"], id="snake-case"),
+    pytest.param("設定を <変更後の値> にし、<担当者> が確かめる", ["<変更後の値>", "<担当者>"], id="japanese"),
+    pytest.param("runbook-<サービス名>.md", ["<サービス名>"], id="japanese-in-filename"),
+    pytest.param("<2026-03-12 の形式の日付>", ["<2026-03-12 の形式の日付>"], id="japanese-with-spaces"),
+    pytest.param("TODO と TBD と {{service}}", ["TODO", "TBD", "{{service}}"], id="markers"),
+])
+def test_placeholder_pattern_detects_real_placeholders(line, expected):
+    module = load_module()
+    assert [m.group(0) for m in module.PLACEHOLDER.finditer(line)] == expected
+
+
+def test_real_placeholders_next_to_legitimate_text_are_detected(tmp_path):
+    text = (
+        SAMPLE.read_text(encoding="utf-8").rstrip("\n") + "\n" + LEGITIMATE_ANGLE_BRACKETS
+        + "\n```sh\ncat <<EOF > /etc/<service-name>/app.conf\ncurl -H \"Authorization: Bearer <your-token>\"\nEOF\n```\n"
+        + "\n<kbd>Ctrl</kbd> を押した後、<namespace> の <変更後の値> を <担当者> が TBD のまま確かめる。\n"
+    )
+    code, messages, output = run_text(tmp_path, text)
+    assert code == 1, output
+    for placeholder in ("<service-name>", "<your-token>", "<namespace>", "<変更後の値>", "<担当者>", "TBD"):
+        assert f"未記入の印「{placeholder}」が残っています" in messages, output
+    assert len(messages) == 6, output
+
+
 def test_usage_errors(tmp_path):
     assert run(tmp_path / "missing.md")[0] == 2
     result = subprocess.run([sys.executable, str(CHECK)], capture_output=True, text=True, timeout=60)
@@ -277,6 +357,24 @@ def test_quote_restriction_is_documented():
     skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
     assert "行頭が `>` の引用形を使わない" in skill
     assert "行頭が `>` の引用の用途" in skill
+
+
+def test_undetected_items_and_scope_are_documented():
+    """検査の対象外 (秘密の値、個人の携帯電話番号、行頭が | でない表) と、doc-structure との使い分けが書いてある。"""
+    skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+    undetected = skill.split("検出できないこと:", 1)[1].split("\n## ", 1)[0]
+    assert "秘密の値と、個人の携帯電話番号" in undetected
+    assert "執筆のときに書かないことを徹底し" in undetected
+    assert "行頭が `|` でない GFM の表" in undetected
+    usage = skill.split("\n## 使い分け\n", 1)[1].split("\n## ", 1)[0]
+    assert "`/docs-tools:doc-structure` の手順書テンプレート" in usage
+    assert "`assets/outline-runbook.md`" in usage and "`references/runbook-checklist.md`" in usage
+    assert "オンコール運用の Runbook" in usage
+    for path in (SKILL / "SKILL.md", PLUGIN_README, ROOT / "README.md",
+                 TESTS.parent / ".claude-plugin" / "plugin.json", ROOT / ".claude-plugin" / "marketplace.json"):
+        text = path.read_text(encoding="utf-8")
+        assert "障害対応・オンコール・エスカレーション用の運用 Runbook" in text, path
+        assert "定常運用" not in text, path
 
 
 def test_cache_alert_reaches_primary_oncall():
