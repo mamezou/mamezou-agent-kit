@@ -17,6 +17,10 @@
 # skills/cutover-plan/ の記入済みサンプルとテンプレート、tests/fixtures/cutover-bad.md、記入済みサンプルから必須の章や
 # 切り戻し手順の定義 (章、判断期限、判断者、手順の表) を壊した文書と、未記入の印を足した文書を cutover-check.py に通し、
 # サンプルが合格し、壊した文書が終了コード 1 で不合格になることを確かめる。
+# skills/observability-design/ の記入済みサンプルとテンプレート、tests/fixtures/observability-bad.md、記入済みサンプルから
+# 必須の章・アラート条件の数値と単位・通知先を壊した文書と、未記入の印を足した文書を observability-check.py に通し、
+# サンプルが合格し、壊した文書が終了コード 1 で不合格になることを確かめる。ID の桁の境界、評価期間の書き方、
+# GB のような単位、分けた表、「未定」の書き方、式の閾値、N 回中 M 回も確かめ、細かい組み合わせは test_observability_check.py で見る。
 # 末尾に PASS / FAIL 件数を出し、FAIL が 1 件でもあれば exit 1。
 #
 # 使い方: bash tests/run.sh   (リポジトリ内のどのディレクトリからでも実行できる)
@@ -742,6 +746,120 @@ expect "CP-38 テンプレートの説明文の消し忘れを出す" has "テ�
 
 python3 "$COCHECK" "$work/no-such-plan.md" > /dev/null 2>&1
 expect_rc "CP-39 計画書がなければ 2 で終わる" 2 $?
+
+# --- observability-check.py ---
+# 記入済みサンプルが合格し、tests/fixtures/observability-bad.md と、記入済みサンプルから必須の章・
+# アラート条件の数値と単位・通知先を壊した文書と、未記入の印を足した文書が不合格 (終了コード 1) になることを確かめる
+OBCHECK="$ROOT/skills/observability-design/scripts/observability-check.py"
+OBSAMPLE="$ROOT/skills/observability-design/samples/web-service-sample.md"
+OBTEMPLATE="$ROOT/skills/observability-design/templates/observability-design.md"
+OBBAD="$SCRIPT_DIR/fixtures/observability-bad.md"
+for f in "$OBCHECK" "$OBSAMPLE" "$OBTEMPLATE" "$OBBAD"; do
+  if [[ ! -f "$f" ]]; then
+    echo "ファイルが見つかりません: $f" >&2
+    exit 1
+  fi
+done
+
+out=$(python3 "$OBCHECK" "$OBSAMPLE" 2>&1)
+expect_rc "OB-1 記入済みサンプルは 0 で終わる" 0 $?
+expect "OB-2 記入済みサンプルの違反は 0 件" has "NG: 0件" "$out"
+
+out=$(python3 "$OBCHECK" "$OBBAD" 2>&1)
+expect_rc "OB-3 不良例は 1 で終わる" 1 $?
+expect "OB-4 不良例の欠けた章を出す" has "必須の章「SLOとエラーバジェット」がありません" "$out"
+expect "OB-5 不良例の保持期間の単位の不備を出す" has "保持期間「400」に数値と単位" "$out"
+expect "OB-6 不良例の通知先の未設定を出す" has "「通知先」が未設定です" "$out"
+expect "OB-7 不良例のアラート条件の数値の不備を出す" has "条件に単位付きの数値" "$out"
+expect "OB-8 不良例の未記入の印を出す" has "未記入の印「TODO」が残っています" "$out"
+
+# ob_variant <名前> <sed の式>: 記入済みサンプルを sed で1か所壊して検査する
+ob_variant() {
+  sed -e "$2" "$OBSAMPLE" > "$work/ob-$1.md"
+  python3 "$OBCHECK" "$work/ob-$1.md" 2>&1
+}
+
+out=$(ob_variant no-dashboard 's/^## ダッシュボード$/## 監視画面/')
+expect_rc "OB-9 必須の見出しを変えると 1 で終わる" 1 $?
+expect "OB-10 必須の見出しの欠落を出す" has "必須の章「ダッシュボード」がありません" "$out"
+
+out=$(ob_variant bad-condition 's/5xx エラー率が 5% 以上の状態が 5 分間続く/エラー率が高い状態が 5 分間続く/')
+expect_rc "OB-11 単位付きの数値のない条件は 1 で終わる" 1 $?
+expect "OB-12 単位付きの数値のない条件を出す" has "アラート「AL-001」の条件に単位付きの数値" "$out"
+
+out=$(ob_variant unset-notify 's/一次当番の呼び出し `booking-oncall` とチャット `booking-alert` | 5 分以内 |/未設定 | 5 分以内 |/')
+expect_rc "OB-13 通知先が未設定なら 1 で終わる" 1 $?
+expect "OB-14 通知先の未設定を出す" has "アラート「AL-001」の「通知先」が未設定です" "$out"
+
+cp "$OBSAMPLE" "$work/ob-placeholder.md"
+printf '
+通知先は <通知先のチャット> に設定する。TODO
+' >> "$work/ob-placeholder.md"
+out=$(python3 "$OBCHECK" "$work/ob-placeholder.md" 2>&1)
+expect_rc "OB-15 置き換え印と TODO が残ると 1 で終わる" 1 $?
+expect "OB-16 置き換え印を出す" has "未記入の印「<通知先のチャット>」が残っています" "$out"
+expect "OB-17 TODO を出す" has "未記入の印「TODO」が残っています" "$out"
+
+out=$(python3 "$OBCHECK" "$OBTEMPLATE" 2>&1)
+expect_rc "OB-18 テンプレートは未記入のため 1 で終わる" 1 $?
+expect "OB-19 テンプレートに必須の7章がそろっている" not "必須の章" "$out"
+expect "OB-20 テンプレートの置き換え印を出す" has "未記入の印「<サービス名>」が残っています" "$out"
+expect "OB-21 テンプレートの説明文の消し忘れを出す" has "テンプレートの書き方の説明 (行頭が「>」の引用) が残っています" "$out"
+
+out=$(ob_variant extra-signal-digit 's/| AL-001 | SIG-001 |/| AL-001 | SIG-0012、SIG-001 |/')
+expect_rc "OB-22 余分な桁のあるシグナル参照は 1 で終わる" 1 $?
+expect "OB-23 余分な桁のあるシグナル参照を出す" has "ID「SIG-0012」が SIG-001 の形式ではありません" "$out"
+
+out=$(ob_variant continued-window 's/5xx エラー率が 5% 以上の状態が 5 分間続く/5xx エラー率が 5% 以上の状態が 5 分継続する/')
+expect_rc "OB-24 分継続の評価期間は 0 で終わる" 0 $?
+expect "OB-25 分継続の評価期間では違反がない" has "NG: 0件" "$out"
+
+out=$(ob_variant gb-unit 's/データベースの接続数と CPU 使用率/データベースの接続数と CPU 使用率とストレージ使用量/;s/| AL-004 | SIG-003 | データベースの接続数 | 接続数が上限の 90% 以上の状態が 10 分間続く |/| AL-004 | SIG-003 | データベースのストレージ使用量 | 使用容量が 500 GB 以上の状態が 10 分間続く |/')
+expect_rc "OB-26 GB の単位は 0 で終わる" 0 $?
+expect "OB-27 GB の単位では違反がない" has "NG: 0件" "$out"
+
+python3 "$OBCHECK" "$work/no-such-observability.md" > /dev/null 2>&1
+expect_rc "OB-28 設計書がなければ 2 で終わる" 2 $?
+
+# アラート設計の表を AL-004 の前で2つに分ける。2つ目の表の行と、その行の ID への参照も見る
+ob_split='/^| AL-004 |/i\
+\
+| アラートID | 関連シグナル | 監視対象 | アラート条件 | 重大度 | 通知先 | 対応時間 |\
+|---|---|---|---|---|---|---|'
+out=$(ob_variant split-table "$ob_split")
+expect_rc "OB-29 分けた表は 0 で終わる" 0 $?
+expect "OB-30 分けた表では違反がない" has "NG: 0件" "$out"
+
+out=$(ob_variant split-duplicate "$ob_split
+s/^| AL-005 |/| AL-001 |/")
+expect_rc "OB-31 分けた表の間の ID の重複は 1 で終わる" 1 $?
+expect "OB-32 分けた表の間の ID の重複を出す" has "アラートID「AL-001」が重複しています" "$out"
+
+out=$(ob_variant split-condition "$ob_split
+s/接続数が上限の 90% 以上の状態が 10 分間続く/接続数が多い/")
+expect_rc "OB-33 2つ目の表の違反は 1 で終わる" 1 $?
+expect "OB-34 2つ目の表の条件の不備を出す" has "アラート「AL-004」の条件に単位付きの数値" "$out"
+
+out=$(ob_variant undecided-notify 's/一次当番の呼び出し `booking-oncall` とチャット `booking-alert` | 5 分以内 |/**未定**（後日決定） | 5 分以内 |/')
+expect_rc "OB-35 通知先が強調と説明の付いた未定なら 1 で終わる" 1 $?
+expect "OB-36 強調と説明の付いた未定を出す" has "アラート「AL-001」の「通知先」が未設定です" "$out"
+
+out=$(ob_variant undecided-owner 's/^設計の責任者: .*/設計の責任者: 未定/')
+expect_rc "OB-37 設計の責任者が未定なら 1 で終わる" 1 $?
+expect "OB-38 設計の責任者の未定を出す" has "「設計の責任者」が未設定です" "$out"
+
+# ob_condition <番号> <名前> <条件> <終了コード> <出力に含まれる語>: AL-001 のアラート条件を置き換えて検査する
+ob_condition() {
+  local out rc
+  out=$(ob_variant "condition-$1" "s#5xx エラー率が 5% 以上の状態が 5 分間続く#$3#")
+  rc=$?
+  expect_rc "OB-$1 $2の終了コードは $4" "$4" "$rc"
+  expect "OB-$1 $2の出力" has "$5" "$out"
+}
+ob_condition 39 "式の比率の閾値" '`error_rate > 0.01` が 5 分以上続く' 0 "NG: 0件"
+ob_condition 40 "バーンレートの倍率" 'バーンレートが 14.4 倍以上の状態が 10 分続く' 0 "NG: 0件"
+ob_condition 41 "N 回中 M 回" 'エラー率が 5% 以上の状態が 5 データポイント中 3 回' 0 "NG: 0件"
+ob_condition 42 "収集の間隔だけの条件" '5 分間隔で収集したエラー率が 5% 以上' 1 "アラート「AL-001」の条件に評価期間"
 
 echo
 echo "PASS ${pass} / FAIL ${fail}"

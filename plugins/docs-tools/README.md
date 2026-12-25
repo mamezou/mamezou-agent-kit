@@ -1,6 +1,6 @@
 # docs-tools
 
-日本語で文書を作る作業を分担するためのエージェント 2 本と Skill 15 本。
+日本語で文書を作る作業を分担するためのエージェント 2 本と Skill 16 本。
 調査とレビューを読み取り専用のサブエージェントへ渡し、本体は判断と統合に専念する。送付文面は
 実例と型を使って作り、送る前に機械検査・情報保護の確認・依頼との照合を行う。長文の正式資料や
 公開前記事では、必要に応じて `docs-tools:doc-review` に1回だけ通し読みや原資料照合を頼む。
@@ -40,6 +40,7 @@ cp -r mamezou-agent-kit/plugins/docs-tools/skills/runbook-writer .github/skills/
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/threat-model-writer .github/skills/
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/nfr-writer .github/skills/
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/cutover-plan .github/skills/
+cp -r mamezou-agent-kit/plugins/docs-tools/skills/observability-design .github/skills/
 ```
 
 skills ディレクトリへの個別コピーで使う場合、Claude Code 形式のサブエージェント定義 (`agents/*.md`) は読み込まれないため、レビューや原資料調査はメインのエージェント自身で行う。
@@ -74,7 +75,7 @@ Claude Code の会話の記録 (`~/.claude/projects/` 配下の JSONL) と `lib/
 | `skills/session-recall/SKILL.md` | 前のセッションの会話の記録を語で探す手順と、結果の扱い (元の資料を探す手がかりで、根拠にしない。見つからないことを「行わなかった」根拠にしない) |
 | `skills/session-recall/scripts/session-recall.sh` | 今の案件のディレクトリの会話の記録 (`~/.claude/projects/` の下の JSONL とサブエージェントの記録) を読み、依頼者の入力・Claude の応答・ツールの呼び出し・ツールの結果から語を含む箇所を新しい順に出す。各行の `cwd` が案件のディレクトリの下にある行だけを使い、秘匿値らしい値は伏せ字にする |
 | `lib/transcript.py` | `session-recall.sh` と `code-origin.sh` が使う、会話の記録を読む共通の処理 |
-| `tests/run.sh` | 同梱スクリプトの検査。`tests/fixtures/` の文書を `precheck.sh` に通し、同じ括弧の繰り返しと読点の検知の出力を期待値と比べる。`skills/doc-structure/samples/` の見本を `outline-check.py` に通し、当たりの件数を期待値と比べる。`tests/fixtures/transcripts/` の会話の記録で、`session-recall.sh` (ほかの案件の記録を読まないこと、配列形式のツールの結果、別ファイルに保存された結果、秘匿値の伏せ字) と `code-origin.sh` (出どころの区分、どこにも出ていない行) の出力を期待値と比べる。`skills/adr-writer/samples/` の見本と、それを壊したものを `adr-check.py` に通し、終了コードと一覧を確かめる。`skills/write-postmortem/` の完成サンプルが `postmortem-check.py` を合格し、`tests/fixtures/postmortem-bad.md` と、完成サンプルから章・時刻・担当・期限を壊した文書と、個人を責める文 (役割名を使った文、改行をまたぐ文) やテンプレートの説明文を足した文書が不合格になり、不等号の組・「摂氏」・物の処分・セルの中の `\|` を足した文書が合格することを確かめる。`skills/runbook-writer/` の完成サンプルが `runbook-check.py` を合格し、`tests/fixtures/runbook-bad.md` と、完成サンプルから章と必須の列の値を壊した文書と、コードブロックに未記入の印を足した文書が不合格になり、不等号の組と、ヒアドキュメント・リダイレクト・比較式・型の引数・矢印・HTML 要素を足した文書が合格することを確かめる。`skills/nfr-writer/` の記入済みサンプルが `nfr-check.py` を合格し、`tests/fixtures/nfr-bad.md` とテンプレートが不合格になることを確かめる。`skills/cutover-plan/` の記入済みサンプルが `cutover-check.py` を合格し、`tests/fixtures/cutover-bad.md` と、記入済みサンプルから必須の見出し・切り戻し手順の章・切り戻しの判断期限と判断者と手順の表を壊した文書と、未記入の印を足した文書が終了コード 1 で不合格になることを確かめる。リポジトリの直下から `bash plugins/docs-tools/tests/run.sh` で実行する |
+| `tests/run.sh` | 同梱スクリプトの検査。`tests/fixtures/` の文書を `precheck.sh` に通し、同じ括弧の繰り返しと読点の検知の出力を期待値と比べる。`skills/doc-structure/samples/` の見本を `outline-check.py` に通し、当たりの件数を期待値と比べる。`tests/fixtures/transcripts/` の会話の記録で、`session-recall.sh` (ほかの案件の記録を読まないこと、配列形式のツールの結果、別ファイルに保存された結果、秘匿値の伏せ字) と `code-origin.sh` (出どころの区分、どこにも出ていない行) の出力を期待値と比べる。`skills/adr-writer/samples/` の見本と、それを壊したものを `adr-check.py` に通し、終了コードと一覧を確かめる。`skills/write-postmortem/` の完成サンプルが `postmortem-check.py` を合格し、`tests/fixtures/postmortem-bad.md` と、完成サンプルから章・時刻・担当・期限を壊した文書と、個人を責める文 (役割名を使った文、改行をまたぐ文) やテンプレートの説明文を足した文書が不合格になり、不等号の組・「摂氏」・物の処分・セルの中の `\|` を足した文書が合格することを確かめる。`skills/runbook-writer/` の完成サンプルが `runbook-check.py` を合格し、`tests/fixtures/runbook-bad.md` と、完成サンプルから章と必須の列の値を壊した文書と、コードブロックに未記入の印を足した文書が不合格になり、不等号の組と、ヒアドキュメント・リダイレクト・比較式・型の引数・矢印・HTML 要素を足した文書が合格することを確かめる。`skills/nfr-writer/` の記入済みサンプルが `nfr-check.py` を合格し、`tests/fixtures/nfr-bad.md` とテンプレートが不合格になることを確かめる。`skills/cutover-plan/` の記入済みサンプルが `cutover-check.py` を合格し、`tests/fixtures/cutover-bad.md` と、記入済みサンプルから必須の見出し・切り戻し手順の章・切り戻しの判断期限と判断者と手順の表を壊した文書と、未記入の印を足した文書が終了コード 1 で不合格になることを確かめる。`skills/observability-design/` の記入済みサンプルが `observability-check.py` を合格し、`tests/fixtures/observability-bad.md` と、記入済みサンプルから必須の章・アラート条件の数値と単位・通知先を壊した文書と、未記入の印を足した文書が終了コード 1 で不合格になること、余分な桁のある ID 参照を検出すること、分継続の評価期間や GB の単位を使った条件が合格することを確かめる。リポジトリの直下から `bash plugins/docs-tools/tests/run.sh` で実行する |
 | `tests/test_outline_check.py` | `outline-check.py` の回帰テスト。合格・違反・境界値の文書をテスト内で作り、当たりの全文と件数を比べる。リポジトリの直下から `python3 -m pytest plugins/docs-tools/tests` で実行する (`pytest` が要る) |
 | `tests/test_adr_check.py` | `adr-check.py` と ADR の見本・テンプレートのテスト。見本の合格と一覧の全文、見本を 1 か所ずつ壊したときの誤りを確かめる。実行方法は `test_outline_check.py` と同じ |
 | `skills/work-log/SKILL.md` | 当日の作業ログ `work-log-YYYYMMDD.md` の作成・追記。書式と定型の記録 (判断や文面の根拠になった実行の、実行した人・日時・場所・対象と範囲・原文・結果の要点・元の結果を含む) |
@@ -109,6 +110,11 @@ Claude Code の会話の記録 (`~/.claude/projects/` 配下の JSONL) と `lib/
 | `skills/cutover-plan/samples/cutover-plan-sample.md` | 架空の会員ポータルの会員データベースを、オンプレミスの DB サーバーからクラウドのマネージド DB へ移す計画を題材にした記入済みサンプル。T-14日 のリハーサルから T+14日 の旧 DB の停止判断までのタイムライン、判定項目、切り戻しの判断期限と手順、切り替え後の確認項目、連絡体制を具体例で示す |
 | `skills/cutover-plan/scripts/cutover-check.py` | 計画書の機械検査。`cutover-check.py <計画書>` で単体でも実行できる。必須の8章の欠落と順と中身、計画の前提の表、必須の表の列と空欄、タイムラインの時点の形 (`T-1日`、`T0`、`T+30分`) と並び順と T-・T0・T+ の行のそろい、Go/No-Go の判定の時点・判定者・No-Go のときの対応、切り戻しを判断する条件・判断者・判断期限 (T0 より後で、タイムラインにある時点) の定義漏れ、未記入の印、テンプレートの説明文 (行頭が `>` の引用) の消し忘れを見る。違反がなければ 0、違反があれば 1、読めないファイルなら 2 で終わる |
 | `tests/test_cutover_check.py` | `cutover-check.py` の回帰テスト。記入済みサンプルが合格し、必須の章の欠落、切り戻し手順の定義漏れ、時点の形と並びの違反、未記入の印を1か所ずつ入れた文書が不合格になることと、テンプレート・SKILL.md・README・マニフェストの記載を確かめる。実行方法は `test_postmortem_check.py` と同じ |
+| `skills/observability-design/SKILL.md` | サービスの監視・SLO設計書を作る手順。`nfr-writer`・`runbook-writer`・`adr-writer`・`write-postmortem` との使い分け、入力にする資料、作成手順、必須の7章 (対象サービス、監視シグナル、重大度と通知先、アラート設計、SLOとエラーバジェット、ダッシュボード、運用と見直し) の書き方、ID と参照の決まり、Claude Code / Codex / Antigravity / Copilot ごとの置き場と呼び方 |
+| `skills/observability-design/templates/observability-design.md` | 設計書のテンプレート。必須の7章、先頭の設計の前提の表、対象サービスの表、監視シグナル・重大度と通知先・アラート・SLO・ダッシュボードの表、運用と見直しの見出し語、章ごとの書き方の説明 |
+| `skills/observability-design/samples/web-service-sample.md` | 架空の Web サービス (宿泊予約サービス) を題材にした記入済みサンプル。メトリクス・ログ・トレース・合成監視、4段階の重大度と通知先、6件のアラート、3件の SLO とエラーバジェット、3つのダッシュボードを具体例で示す |
+| `skills/observability-design/scripts/observability-check.py` | 設計書の機械検査。`observability-check.py <設計書>` で単体でも実行できる。必須の7章の欠落と順と中身、設計の前提の表、対象サービスの必須項目、必須の表の列と空欄 (分けた表はつないで見る)、メトリクス/ログ/トレースのそろい、ID の形式と重複と参照、アラート条件の単位付き数値と評価期間または連続回数、保持期間・初動の目安・対応時間・測定期間・更新間隔の数値と単位、責任者・通知先などの必須の欄の「未定」「-」、運用と見直しの見出し語、未記入の印、テンプレートの説明文の消し忘れを見る。違反がなければ 0、違反があれば 1、読めないファイルなら 2 で終わる |
+| `tests/test_observability_check.py` | `observability-check.py` の回帰テスト。記入済みサンプルが合格し、必須の章の欠落、表や ID の不備、数値と単位の不備、必須の欄の「未定」、分けた表の2つ目の違反、未記入の印を1か所ずつ入れた文書が不合格になることと、式の閾値や「5 データポイント中 3 回」のような条件が合格することと、テンプレート・README・マニフェストの記載を確かめる。実行方法は `test_postmortem_check.py` と同じ |
 
 `skills/codex-review` は Codex CLI (`codex`) を別途インストールした環境で使う。対象ファイルの内容を
 OpenAI のサービスへ送るため、利用者が明示して呼んだときだけ使い、機密を含む成果物には使わない。
@@ -116,7 +122,7 @@ OpenAI のサービスへ送るため、利用者が明示して呼んだとき�
 `skills/doc-structure` の仕上げのレビューも、資料を外部のサービスへ送る。顧客の資料、未公開の設計の情報、秘密の値、
 個人の情報を含む資料は、外部の CLI に送ってよいと依頼者が決めているときだけ送る。CLI が無い環境では、レビューを行わずに進める。
 `skills/plan-visual-page` は、外部通信なしのスタンドアロン HTML を既定の出力とし、環境を問わず使える。共有用の PDF を書き出すときは Python の playwright と Chromium または Google Chrome が要る。claude.ai Artifact へ公開するときだけ `reference/adapters/claude-artifact.md` を使う。
-`skills/session-recall` と、`skills/draft-precheck` のコードの出どころの表示と、`skills/doc-structure` と `skills/adr-writer` の機械の検査と、`skills/write-postmortem` の報告書の検査と、`skills/runbook-writer` の Runbook の検査と、`skills/threat-model-writer` の報告書の検査と、`skills/nfr-writer` の定義書の検査と、`skills/cutover-plan` の計画書の検査は、python3 (標準ライブラリだけ) を使う。
+`skills/session-recall` と、`skills/draft-precheck` のコードの出どころの表示と、`skills/doc-structure` と `skills/adr-writer` の機械の検査と、`skills/write-postmortem` の報告書の検査と、`skills/runbook-writer` の Runbook の検査と、`skills/threat-model-writer` の報告書の検査と、`skills/nfr-writer` の定義書の検査と、`skills/cutover-plan` の計画書の検査と、`skills/observability-design` の設計書の検査は、python3 (標準ライブラリだけ) を使う。
 ほかの Skill とエージェントは追加のコマンドを必要としない。
 
 harness-ja プラグインは任意の併用先。併用すると、送付文面の禁止語と内部表現は hook が編集時にも
@@ -293,6 +299,60 @@ python3 plugins/docs-tools/skills/cutover-plan/scripts/cutover-check.py \
 
 `cutover-check.py` は、違反がなければ 0、違反があれば 1 で終わるため、CI や hook の合否に使える。
 所要時間の見積もりの正しさや、判断期限から切り戻して計画停止の枠に収まるかは検出できない。検出できることとできないことの全部は、`skills/cutover-plan/SKILL.md` の「検査スクリプト」の節にある。
+
+## 監視・SLO設計書の作成と検査 (observability-design)
+
+`skills/observability-design` は、サービスのメトリクス・ログ・トレース、監視項目、アラート条件、重大度、通知先、SLO/エラーバジェット、ダッシュボード要件を体系的に定義する監視・SLO設計書を作る Skill。
+テンプレートを複製して必須の7章 (対象サービス、監視シグナル、重大度と通知先、アラート設計、SLOとエラーバジェット、ダッシュボード、運用と見直し) を埋め、同梱の検査スクリプトで違反が 0 件になるまで直す。
+記入済みサンプルは架空の宿泊予約 Web サービスを題材にし、シグナル ID・アラート ID・SLO ID の参照、重大度ごとの通知先、エラーバジェットの消耗時の対応を具体例で示す。
+非機能要件の目標値そのものを合意するときは `skills/nfr-writer`、警報を受けた当番の操作手順には `skills/runbook-writer` を使う。
+手順は Claude Code、Codex、Antigravity、GitHub Copilot で同じで、置き場と呼び方だけが違う。
+
+| エージェント | 置き場 | 呼び方 |
+|---|---|---|
+| Claude Code | プラグインを導入する。手動なら `.claude/skills/observability-design/` | `/docs-tools:observability-design` (手動配置では `/observability-design`) |
+| OpenAI Codex | `.agents/skills/observability-design/` または `~/.agents/skills/observability-design/` | 依頼文で Skill の名前を挙げる |
+| Google Antigravity | `.agents/skills/observability-design/` または `~/.gemini/config/skills/observability-design/` | 依頼文で Skill の名前を挙げる |
+| GitHub Copilot | `.github/skills/observability-design/` または `~/.copilot/skills/observability-design/` | 依頼文で Skill の名前を挙げる |
+
+リポジトリの直下で次を実行すると、記入済みサンプルと不良例を検査できる。違反の行は `[NG]` で始まり、最後に件数が出る。
+
+```sh
+python3 plugins/docs-tools/skills/observability-design/scripts/observability-check.py \
+  plugins/docs-tools/skills/observability-design/samples/web-service-sample.md
+# 検査: plugins/docs-tools/skills/observability-design/samples/web-service-sample.md
+# NG: 0件
+
+python3 plugins/docs-tools/skills/observability-design/scripts/observability-check.py \
+  plugins/docs-tools/tests/fixtures/observability-bad.md
+# 検査: plugins/docs-tools/tests/fixtures/observability-bad.md
+# [NG] 必須の章「SLOとエラーバジェット」がありません
+# [NG] 監視シグナルに種別「ログ」、「トレース」がありません。メトリクス、ログ、トレースをそれぞれ1行以上書く
+# [NG] 3行目: 設計の前提の表に「サービス責任者」がありません
+# [NG] 8行目: 最終更新日「2026年12月14日」が 2026-12-14 の形式 (YYYY-MM-DD) の実在する日付ではありません
+# [NG] 12行目: テンプレートの書き方の説明 (行頭が「>」の引用) が残っています。消す。人の発言などを引用するときは、コードブロックに入れる
+# [NG] 14行目: 対象サービスの表に「利用者への影響」がありません
+# [NG] 24行目: 監視シグナル「SIG-001」の保持期間「400」に数値と単位 (例: 400 日、3 か月) がありません
+# [NG] 25行目: 監視シグナル「SIG-002」の種別「metric」が「メトリクス」、「ログ」、「トレース」、「合成監視」のどれでもありません
+# [NG] 31行目: 重大度「緊急」の「通知先」が未設定です (「未設定」)。重大度と通知先の表に実際に届く役割、チーム、チャット、呼び出しの名前を書く
+# [NG] 38行目: アラート「AL-001」の条件に単位付きの数値 (例: 5%、800 ミリ秒、10 件) がありません
+# [NG] 38行目: アラート「AL-001」の条件に評価期間 (例: 5 分間) または連続回数 (例: 連続 3 回) がありません
+# [NG] 38行目: アラート「AL-001」の「通知先」が未設定です (「-」)。アラート設計の表に実際に届く役割、チーム、チャット、呼び出しの名前を書く
+# [NG] 38行目: アラート「AL-001」の対応時間「すぐ」に数値と単位 (例: 5 分以内、1 営業日以内) がありません
+# [NG] 39行目: アラート「AL-002」が監視シグナルの表に存在しない ID「SIG-999」を参照しています
+# [NG] 39行目: アラート「AL-002」の重大度「最優先」が重大度と通知先の表にありません
+# [NG] 45行目: ダッシュボード「`booking-oncall`」の更新間隔「5」に数値と単位 (例: 1 分、1 時間) がありません
+# [NG] 45行目: ダッシュボード「`booking-oncall`」が存在しない ID「AL-003」を参照しています
+# [NG] 47行目: 章「運用と見直し」に「変更時の確認:」の行がありません
+# [NG] 49行目: 「設計の責任者」の中身がありません。同じ行か、次の箇条書きに書く
+# [NG] 51行目: 「見直し頻度」に数値と単位 (例: 3 か月ごと) がありません
+# [NG] 51行目: 未記入の印「TODO」が残っています
+# [NG] 53行目: 未記入の印「<試験の方法>」が残っています
+# NG: 22件
+```
+
+`observability-check.py` は、違反がなければ 0、違反があれば 1 で終わるため、CI や hook の合否に使える。
+閾値や SLO が業務に合うか、エラーバジェットの計算が正しいか、通知先が実在するかは検出できない。検出できることとできないことの全部は、`skills/observability-design/SKILL.md` の「検査スクリプト」の節にある。
 
 ## Runbook の作成と検査 (runbook-writer)
 
