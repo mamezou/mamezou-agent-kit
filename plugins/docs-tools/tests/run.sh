@@ -12,6 +12,8 @@
 # リダイレクト、比較式、型の引数、矢印、HTML 要素を足した文書が合格し、その近くの本物の置き換え印は出ることも確かめる。
 # skills/threat-model-writer/ の記入済みサンプル2種とテンプレート、tests/fixtures/threat-model-bad.md を
 # threat-model-check.py に通し、終了コードと主な違反の文言を確かめる。細かい検査は test_threat_model_check.py にある。
+# skills/nfr-writer/ の記入済みサンプルとテンプレート、tests/fixtures/nfr-bad.md を nfr-check.py に通し、
+# 終了コードと、行番号の付いた違反の文言を確かめる。
 # 末尾に PASS / FAIL 件数を出し、FAIL が 1 件でもあれば exit 1。
 #
 # 使い方: bash tests/run.sh   (リポジトリ内のどのディレクトリからでも実行できる)
@@ -610,6 +612,40 @@ expect "TM-10 テンプレートに必須の7章がそろっている" not "必�
 
 python3 "$TMCHECK" "$work/no-such-threat-model.md" > /dev/null 2>&1
 expect_rc "TM-11 報告書がなければ 2 で終わる" 2 $?
+
+# --- nfr-check.py ---
+# 記入済みサンプルが合格し、tests/fixtures/nfr-bad.md とテンプレートが理由付きで不合格になることを確かめる。
+# サンプルを1か所ずつ壊した文書と、数値の整合は test_nfr_check.py で見る
+NFCHECK="$ROOT/skills/nfr-writer/scripts/nfr-check.py"
+NFSAMPLE="$ROOT/skills/nfr-writer/samples/nfr-sample.md"
+NFTEMPLATE="$ROOT/skills/nfr-writer/templates/nfr.md"
+NFBAD="$SCRIPT_DIR/fixtures/nfr-bad.md"
+for f in "$NFCHECK" "$NFSAMPLE" "$NFTEMPLATE" "$NFBAD"; do
+  if [[ ! -f "$f" ]]; then
+    echo "ファイルが見つかりません: $f" >&2
+    exit 1
+  fi
+done
+
+out=$(python3 "$NFCHECK" "$NFSAMPLE" 2>&1)
+expect_rc "NF-1 記入済みサンプルは 0 で終わる" 0 $?
+expect "NF-2 記入済みサンプルの違反は 0 件" has "NG: 0件" "$out"
+
+out=$(python3 "$NFCHECK" "$NFBAD" 2>&1)
+expect_rc "NF-3 不良例は 1 で終わる" 1 $?
+expect "NF-4 不良例の欠けた分類を出す" has "必須の分類「移行性」がありません" "$out"
+expect "NF-5 不良例の要件ID の重複を行番号付きで出す" has "15行目: 要件ID「NFR-AVL-001」が重複しています" "$out"
+expect "NF-6 不良例の目標値の未記入を行番号付きで出す" has "15行目: 要件「NFR-AVL-001」の「目標値」が未記入です" "$out"
+expect "NF-7 不良例の検証方法の未記入を行番号付きで出す" has "22行目: 要件「NFR-PRF-002」の「検証方法」が未記入です" "$out"
+expect "NF-8 不良例の表の曖昧な表現を行番号付きで出す" has "21行目: 要件「NFR-PRF-001」の「目標値」に数値を伴わない曖昧な表現「高速に」" "$out"
+expect "NF-9 不良例の本文の曖昧な表現を行番号付きで出す" has "24行目: 数値を伴わない曖昧な表現「十分に」" "$out"
+
+out=$(python3 "$NFCHECK" "$NFTEMPLATE" 2>&1)
+expect_rc "NF-10 テンプレートは未記入のため 1 で終わる" 1 $?
+expect "NF-11 テンプレートに6分類がそろっている" not "必須の分類" "$out"
+
+python3 "$NFCHECK" "$work/no-such-nfr.md" > /dev/null 2>&1
+expect_rc "NF-12 定義書がなければ 2 で終わる" 2 $?
 
 echo
 echo "PASS ${pass} / FAIL ${fail}"

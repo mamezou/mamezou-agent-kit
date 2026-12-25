@@ -1,6 +1,6 @@
 # docs-tools
 
-日本語で文書を作る作業を分担するためのエージェント 2 本と Skill 13 本。
+日本語で文書を作る作業を分担するためのエージェント 2 本と Skill 14 本。
 調査とレビューを読み取り専用のサブエージェントへ渡し、本体は判断と統合に専念する。送付文面は
 実例と型を使って作り、送る前に機械検査・情報保護の確認・依頼との照合を行う。長文の正式資料や
 公開前記事では、必要に応じて `docs-tools:doc-review` に1回だけ通し読みや原資料照合を頼む。
@@ -38,6 +38,7 @@ cp -r mamezou-agent-kit/plugins/docs-tools/skills/adr-writer .github/skills/
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/write-postmortem .github/skills/
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/runbook-writer .github/skills/
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/threat-model-writer .github/skills/
+cp -r mamezou-agent-kit/plugins/docs-tools/skills/nfr-writer .github/skills/
 ```
 
 skills ディレクトリへの個別コピーで使う場合、Claude Code 形式のサブエージェント定義 (`agents/*.md`) は読み込まれないため、レビューや原資料調査はメインのエージェント自身で行う。
@@ -72,7 +73,7 @@ Claude Code の会話の記録 (`~/.claude/projects/` 配下の JSONL) と `lib/
 | `skills/session-recall/SKILL.md` | 前のセッションの会話の記録を語で探す手順と、結果の扱い (元の資料を探す手がかりで、根拠にしない。見つからないことを「行わなかった」根拠にしない) |
 | `skills/session-recall/scripts/session-recall.sh` | 今の案件のディレクトリの会話の記録 (`~/.claude/projects/` の下の JSONL とサブエージェントの記録) を読み、依頼者の入力・Claude の応答・ツールの呼び出し・ツールの結果から語を含む箇所を新しい順に出す。各行の `cwd` が案件のディレクトリの下にある行だけを使い、秘匿値らしい値は伏せ字にする |
 | `lib/transcript.py` | `session-recall.sh` と `code-origin.sh` が使う、会話の記録を読む共通の処理 |
-| `tests/run.sh` | 同梱スクリプトの検査。`tests/fixtures/` の文書を `precheck.sh` に通し、同じ括弧の繰り返しと読点の検知の出力を期待値と比べる。`skills/doc-structure/samples/` の見本を `outline-check.py` に通し、当たりの件数を期待値と比べる。`tests/fixtures/transcripts/` の会話の記録で、`session-recall.sh` (ほかの案件の記録を読まないこと、配列形式のツールの結果、別ファイルに保存された結果、秘匿値の伏せ字) と `code-origin.sh` (出どころの区分、どこにも出ていない行) の出力を期待値と比べる。`skills/adr-writer/samples/` の見本と、それを壊したものを `adr-check.py` に通し、終了コードと一覧を確かめる。`skills/write-postmortem/` の完成サンプルが `postmortem-check.py` を合格し、`tests/fixtures/postmortem-bad.md` と、完成サンプルから章・時刻・担当・期限を壊した文書と、個人を責める文 (役割名を使った文、改行をまたぐ文) やテンプレートの説明文を足した文書が不合格になり、不等号の組・「摂氏」・物の処分・セルの中の `\|` を足した文書が合格することを確かめる。`skills/runbook-writer/` の完成サンプルが `runbook-check.py` を合格し、`tests/fixtures/runbook-bad.md` と、完成サンプルから章と必須の列の値を壊した文書と、コードブロックに未記入の印を足した文書が不合格になり、不等号の組と、ヒアドキュメント・リダイレクト・比較式・型の引数・矢印・HTML 要素を足した文書が合格することを確かめる。リポジトリの直下から `bash plugins/docs-tools/tests/run.sh` で実行する |
+| `tests/run.sh` | 同梱スクリプトの検査。`tests/fixtures/` の文書を `precheck.sh` に通し、同じ括弧の繰り返しと読点の検知の出力を期待値と比べる。`skills/doc-structure/samples/` の見本を `outline-check.py` に通し、当たりの件数を期待値と比べる。`tests/fixtures/transcripts/` の会話の記録で、`session-recall.sh` (ほかの案件の記録を読まないこと、配列形式のツールの結果、別ファイルに保存された結果、秘匿値の伏せ字) と `code-origin.sh` (出どころの区分、どこにも出ていない行) の出力を期待値と比べる。`skills/adr-writer/samples/` の見本と、それを壊したものを `adr-check.py` に通し、終了コードと一覧を確かめる。`skills/write-postmortem/` の完成サンプルが `postmortem-check.py` を合格し、`tests/fixtures/postmortem-bad.md` と、完成サンプルから章・時刻・担当・期限を壊した文書と、個人を責める文 (役割名を使った文、改行をまたぐ文) やテンプレートの説明文を足した文書が不合格になり、不等号の組・「摂氏」・物の処分・セルの中の `\|` を足した文書が合格することを確かめる。`skills/runbook-writer/` の完成サンプルが `runbook-check.py` を合格し、`tests/fixtures/runbook-bad.md` と、完成サンプルから章と必須の列の値を壊した文書と、コードブロックに未記入の印を足した文書が不合格になり、不等号の組と、ヒアドキュメント・リダイレクト・比較式・型の引数・矢印・HTML 要素を足した文書が合格することを確かめる。`skills/nfr-writer/` の記入済みサンプルが `nfr-check.py` を合格し、`tests/fixtures/nfr-bad.md` とテンプレートが不合格になることを確かめる。リポジトリの直下から `bash plugins/docs-tools/tests/run.sh` で実行する |
 | `tests/test_outline_check.py` | `outline-check.py` の回帰テスト。合格・違反・境界値の文書をテスト内で作り、当たりの全文と件数を比べる。リポジトリの直下から `python3 -m pytest plugins/docs-tools/tests` で実行する (`pytest` が要る) |
 | `tests/test_adr_check.py` | `adr-check.py` と ADR の見本・テンプレートのテスト。見本の合格と一覧の全文、見本を 1 か所ずつ壊したときの誤りを確かめる。実行方法は `test_outline_check.py` と同じ |
 | `skills/work-log/SKILL.md` | 当日の作業ログ `work-log-YYYYMMDD.md` の作成・追記。書式と定型の記録 (判断や文面の根拠になった実行の、実行した人・日時・場所・対象と範囲・原文・結果の要点・元の結果を含む) |
@@ -96,6 +97,12 @@ Claude Code の会話の記録 (`~/.claude/projects/` 配下の JSONL) と `lib/
 | `skills/threat-model-writer/samples/*.md` | 架空のシステムを題材にした記入済みサンプル 2 本。Web アプリと API (`web-api-sample.md`)、LLM エージェントと外部ツールの連携 (`llm-agent-sample.md`) |
 | `skills/threat-model-writer/scripts/threat-model-check.py` | 報告書の機械検査。`threat-model-check.py <報告書>` で単体でも実行できる。章と表の欠落、未記入の印、ID の重複、存在しない ID への参照、対策も受容判断もない脅威、リスクの判定の矛盾、図と表の食い違いを見る。違反がなければ 0、違反があれば 1、読めないファイルなら 2 で終わる |
 | `tests/test_threat_model_check.py` | `threat-model-check.py` の回帰テスト。サンプル 2 本の合格と、1か所ずつ壊した文書の違反の文言を、通信を禁止した状態で確かめる。カタログの件数と README の出力例も見る。実行方法は `test_postmortem_check.py` と同じ |
+| `skills/nfr-writer/SKILL.md` | 要件定義で非機能要件定義書を作る手順。対象の6分類 (可用性、性能・拡張性、運用・保守性、移行性、セキュリティ、システム環境)、ADR・Runbook・障害報告書の Skill との使い分け、聞き取り、要件化、優先度付け、数値の矛盾の確認、合意の確認 |
+| `skills/nfr-writer/references/hearing-questions.md` | 6分類のヒアリング質問集。分類ごとに 6 問。聞き方と、答えが決まらないときに未確認事項として残す手順 |
+| `skills/nfr-writer/templates/nfr.md` | 非機能要件定義書のテンプレート。6分類の要件の表 (要件ID、要件、目標値、測定条件、検証方法、優先度、根拠、合意状況)、数値の整合、未確認事項の表 |
+| `skills/nfr-writer/samples/nfr-sample.md` | 架空の部品商社の受発注システムを題材にした記入済みサンプル。26 件の要件と、稼働率・RTO/RPO・バックアップなどの数値を突き合わせた計算 |
+| `skills/nfr-writer/scripts/nfr-check.py` | 定義書の機械検査。`nfr-check.py <定義書>` で単体でも実行できる。分類の欠落、要件ID の重複と形式、必須の欄の未記入、優先度と合意状況の書き方、未確認事項との対応、数値を伴わない曖昧な表現、未記入の印を行番号付きで出す。違反がなければ 0、違反があれば 1、読めないファイルなら 2 で終わる |
+| `tests/test_nfr_check.py` | `nfr-check.py` の回帰テスト。記入済みサンプルの合格と数値の整合、`tests/fixtures/nfr-bad.md` とサンプルを1か所ずつ壊した文書の違反の文言と行番号、README の出力例を確かめる。実行方法は `test_postmortem_check.py` と同じ |
 
 `skills/codex-review` は Codex CLI (`codex`) を別途インストールした環境で使う。対象ファイルの内容を
 OpenAI のサービスへ送るため、利用者が明示して呼んだときだけ使い、機密を含む成果物には使わない。
@@ -103,7 +110,7 @@ OpenAI のサービスへ送るため、利用者が明示して呼んだとき�
 `skills/doc-structure` の仕上げのレビューも、資料を外部のサービスへ送る。顧客の資料、未公開の設計の情報、秘密の値、
 個人の情報を含む資料は、外部の CLI に送ってよいと依頼者が決めているときだけ送る。CLI が無い環境では、レビューを行わずに進める。
 `skills/plan-visual-page` は、外部通信なしのスタンドアロン HTML を既定の出力とし、環境を問わず使える。共有用の PDF を書き出すときは Python の playwright と Chromium または Google Chrome が要る。claude.ai Artifact へ公開するときだけ `reference/adapters/claude-artifact.md` を使う。
-`skills/session-recall` と、`skills/draft-precheck` のコードの出どころの表示と、`skills/doc-structure` と `skills/adr-writer` の機械の検査と、`skills/write-postmortem` の報告書の検査と、`skills/runbook-writer` の Runbook の検査と、`skills/threat-model-writer` の報告書の検査は、python3 (標準ライブラリだけ) を使う。
+`skills/session-recall` と、`skills/draft-precheck` のコードの出どころの表示と、`skills/doc-structure` と `skills/adr-writer` の機械の検査と、`skills/write-postmortem` の報告書の検査と、`skills/runbook-writer` の Runbook の検査と、`skills/threat-model-writer` の報告書の検査と、`skills/nfr-writer` の定義書の検査は、python3 (標準ライブラリだけ) を使う。
 ほかの Skill とエージェントは追加のコマンドを必要としない。
 
 harness-ja プラグインは任意の併用先。併用すると、送付文面の禁止語と内部表現は hook が編集時にも
@@ -199,6 +206,47 @@ python3 plugins/docs-tools/skills/doc-structure/scripts/outline-check.py article
 | 見出しの階層が飛んでいる | `##` の直下の `####` を `###` にする |
 
 コードブロックの中の `#` で始まる行は、見出しとして数えない。
+
+## 非機能要件定義書の作成と検査 (nfr-writer)
+
+`skills/nfr-writer` は、非機能要件を、測れる目標値と検証方法まで決めて文書にする Skill。
+質問集で聞き取り、テンプレートの6分類の表を埋め、数値の矛盾を計算で確かめ、同梱の検査スクリプトで違反が 0 件になるまで直す。
+答えの無い欄は「未確認 (Q-001)」と書いて「未確認事項」の表に載せる。この形の欄は違反にせず、`[未確認]` の行と件数で知らせる。
+
+| エージェント | 置き場 | 呼び方 |
+|---|---|---|
+| Claude Code | プラグインを導入する。手動なら `.claude/skills/nfr-writer/` | `/docs-tools:nfr-writer` (手動配置では `/nfr-writer`) |
+| OpenAI Codex | `.agents/skills/nfr-writer/` または `~/.agents/skills/nfr-writer/` | 依頼文で Skill の名前を挙げる |
+| Google Antigravity | `.agents/skills/nfr-writer/` または `~/.gemini/config/skills/nfr-writer/` | 依頼文で Skill の名前を挙げる |
+| GitHub Copilot | `.github/skills/nfr-writer/` または `~/.copilot/skills/nfr-writer/` | 依頼文で Skill の名前を挙げる |
+
+リポジトリの直下で次を実行すると、記入済みサンプルと不良例を検査できる。
+
+```sh
+python3 plugins/docs-tools/skills/nfr-writer/scripts/nfr-check.py \
+  plugins/docs-tools/skills/nfr-writer/samples/nfr-sample.md
+# 検査: plugins/docs-tools/skills/nfr-writer/samples/nfr-sample.md
+# 要件: 26件、未確認の欄: 0件
+# NG: 0件
+
+python3 plugins/docs-tools/skills/nfr-writer/scripts/nfr-check.py \
+  plugins/docs-tools/tests/fixtures/nfr-bad.md
+# 検査: plugins/docs-tools/tests/fixtures/nfr-bad.md
+# [NG] 必須の分類「移行性」がありません
+# [NG] 15行目: 要件ID「NFR-AVL-001」が重複しています (最初は14行目)
+# [NG] 15行目: 要件「NFR-AVL-001」の「目標値」が未記入です
+# [NG] 21行目: 要件「NFR-PRF-001」の「目標値」に数値を伴わない曖昧な表現「高速に」があります
+# [NG] 22行目: 要件「NFR-PRF-002」の「検証方法」が未記入です
+# [NG] 24行目: 数値を伴わない曖昧な表現「十分に」があります
+# [NG] 30行目: 未記入の印「TODO」が残っています
+# [NG] 36行目: 要件「NFR-SEC-001」の「目標値」に確認番号がありません。「未確認 (Q-001)」の形で書き、未確認事項の表に載せる
+# [NG] 42行目: 要件「NFR-ENV-001」の優先度「最優先」が「必須」、「推奨」、「任意」のどれでもありません
+# 要件: 6件、未確認の欄: 0件
+# NG: 9件
+```
+
+`nfr-check.py` は、違反がなければ 0、違反があれば 1 で終わるため、CI や hook の合否に使える。
+目標値の妥当性と、要件どうしの数値の矛盾は検出できない。検出できることとできないことの全部は、`skills/nfr-writer/SKILL.md` の「検査スクリプト」の節にある。
 
 ## Runbook の作成と検査 (runbook-writer)
 
