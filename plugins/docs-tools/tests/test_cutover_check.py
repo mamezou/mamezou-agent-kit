@@ -30,8 +30,8 @@ NG_LINE = re.compile(r"\[NG\] (?:[0-9]+行目: )?(.*)")
 REAL_NAMES = ("AWS", "Azure", "Google", "Oracle", "PostgreSQL", "MySQL", "SQL Server", "Aurora", "RDS", "mamezou", "豆蔵")
 
 
-def load_module():
-    spec = importlib.util.spec_from_file_location("cutover_check", CHECK)
+def load_module(path=CHECK):
+    spec = importlib.util.spec_from_file_location(path.stem.replace("-", "_"), path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -277,6 +277,148 @@ def test_point_of_reads_relative_times(text, minutes):
 @pytest.mark.parametrize("text", ["T+3時", "T-1d", "1日前", "T+1時間30分", "T00", "T", "t+1日", "T+-1日"])
 def test_point_of_rejects_other_forms(text):
     assert load_module().point_of(text) is None
+
+
+# ---- 分割した表 ----
+
+
+def split_table(text, first_row_after):
+    """記入済みサンプルの表を、指定した行の前で2つに分ける。後ろの表にも同じ見出しの行を付ける。"""
+    lines = text.split("\n")
+    at = next(i for i, line in enumerate(lines) if line.startswith(first_row_after))
+    top = at
+    while lines[top - 1].startswith("|"):
+        top -= 1
+    return "\n".join([*lines[:at], "", "### 続き", "", *lines[top:top + 2], *lines[at:]])
+
+
+SPLITS = {
+    "タイムライン": "| T0 | 2026-11-14 22:00 |",
+    "作業手順と担当": "| 7 | T+2時間 |",
+    "Go/No-Go 判定基準": "| 新 DB への接続 |",
+    "切り戻し手順": "| 5 | 確認用のアカウントで",
+    "切り替え後の確認項目": "| 応答時間 |",
+    "連絡体制": "| 運用チーム | チャット",
+}
+
+
+def test_split_tables_pass(tmp_path):
+    """必須の列を持つ表を2つに分けても、1つの表と同じに扱う。"""
+    text = sample_text()
+    for row in SPLITS.values():
+        text = split_table(text, row)
+    code, messages, output = run_text(tmp_path, text)
+    assert (code, messages) == (0, []), output
+
+
+@pytest.mark.parametrize("split, old, new, expected", [
+    pytest.param("タイムライン", "| T+4時間 | 2026-11-15 02:00 |", "| 4時間後 | 2026-11-15 02:00 |",
+                 "タイムラインの時点「4時間後」が ", id="timeline-point"),
+    pytest.param("タイムライン", "| T0 | 2026-11-14 22:00 |", "| T0 | 2026-11-14 21:45 |",
+                 "タイムラインの T0 の日時「2026-11-14 21:45」が", id="timeline-t0"),
+    pytest.param("タイムライン", "| T0 | 2026-11-14 22:00 |", "| T-1時間 | 2026-11-14 21:00 |",
+                 "タイムラインの時点「T-1時間」が前の行より前です", id="order-across-tables"),
+    pytest.param("作業手順と担当", "| 8 | T+2時間 |", "| 8 | 2時間後 |",
+                 "作業手順と担当の表の2行目の時点「2時間後」が ", id="step-point"),
+    pytest.param("切り替え後の確認項目", "| 応答時間 | 監視の画面の「Portal latency」 |", "| 応答時間 |  |",
+                 "切り替え後の確認項目の表の1行目で「確認方法」が空です", id="empty-cell"),
+])
+def test_violations_in_second_table_are_reported(tmp_path, split, old, new, expected):
+    text = split_table(sample_text(), SPLITS[split])
+    assert text.count(old) == 1
+    code, messages, output = run_text(tmp_path, text.replace(old, new))
+    assert code == 1, output
+    assert any(m.startswith(expected) for m in messages), output
+
+
+def test_second_table_without_rows_fails(tmp_path):
+    header = "| 役割 | 連絡先 | 連絡する場面 |\n|---|---|---|\n"
+    text = sample_text().rstrip("\n") + "\n\n" + header
+    code, messages, output = run_text(tmp_path, text)
+    assert (code, messages) == (1, ["連絡体制の表に行がありません"]), output
+
+
+# ---- 担当と判断者 ----
+
+
+ROLLBACK_OWNER = "切り戻しの判断者: 移行責任者。判断に迷うときは切り戻す。"
+
+
+@pytest.mark.parametrize("value", ["未定", "未定。後日決める", "未定 (調整中)", "担当者未定", "不明", "なし", "-", "－", "ー", "—", "N/A"])
+def test_undecided_rollback_owner_fails(tmp_path, value):
+    code, messages, output = run_text(tmp_path, sample_with(ROLLBACK_OWNER, f"切り戻しの判断者: {value}"))
+    assert (code, messages) == (1, [f"「切り戻しの判断者」が「{value}」です。役割かチーム名を書く"]), output
+
+
+@pytest.mark.parametrize("old, new, expected", [
+    pytest.param("判定者: 移行責任者。", "判定者: 未定。", "「判定者」が「未定。", id="go-owner"),
+    pytest.param(ROLLBACK_OWNER, "切り戻しの判断者:\n\n- 未定", "「切り戻しの判断者」が「未定」です", id="owner-as-list"),
+    pytest.param("| 移行責任者 | 会員ポータル運用チームの移行責任者 (役割) |", "| 移行責任者 | 未定 |",
+                 "計画の前提の表の「移行責任者」が「未定」です", id="metadata"),
+    pytest.param("差分の同期を始める | DB 担当 |", "差分の同期を始める | 未定 |", "タイムラインの表の「担当」が「未定」です", id="timeline"),
+    pytest.param("| 接続の確認のコマンドの結果 | 基盤担当 |\n| 作業", "| 接続の確認のコマンドの結果 | - |\n| 作業",
+                 "Go/No-Go 判定基準の表の「確認者」が「-」です", id="go-checker"),
+    pytest.param("解除する | DB 担当 |", "解除する | - |", "切り戻し手順の表の「担当」が「-」です", id="rollback-step"),
+    pytest.param("5 割未満 | 基盤担当 |", "5 割未満 | 未定 |", "切り替え後の確認項目の表の「担当」が「未定」です", id="check"),
+    pytest.param("コマンドの結果 | 基盤担当 |\n| 差分", "コマンドの結果 | 未定 |\n| 差分",
+                 "前提条件の表の「確認する人」が「未定」です", id="premise"),
+    pytest.param("コマンドの結果 | 基盤担当 |\n| 差分", "コマンドの結果 |  |\n| 差分",
+                 "前提条件の表の「確認する人」が空です", id="empty-premise"),
+])
+def test_undecided_owners_fail(tmp_path, old, new, expected):
+    code, messages, output = run_text(tmp_path, sample_with(old, new))
+    assert code == 1, output
+    assert len(messages) == 1 and messages[0].startswith(expected), output
+
+
+@pytest.mark.parametrize("value", ["移行責任者。代理は未定", "- DB 担当", "未定義データの確認担当", "不明点の窓口チーム"])
+def test_assigned_owners_pass(value):
+    assert load_module().NO_OWNER.match(value) is None
+
+
+# ---- 基準の時点と期限の両方がある行 ----
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("T0 の 3 時間後 (T+3時間)", "T+3時間"),
+    ("T0 の 3 時間後（T+3時間、2026-11-15 01:00）。T+4時間 に公開する", "T+3時間"),
+    ("T0 (2026-11-14 22:00) の 3 時間後 (T+3時間)", "T+3時間"),
+    ("T0 から数えて T+3時間 まで", "T+3時間"),
+    ("基準: T0、期限: T+3時間", "T+3時間"),
+    ("T0 の 3 時間後 (T+4時間 の公開より前の T+3時間)", "T+3時間"),
+    ("T-2時間 の判定の 5 時間後 (T+3時間)", "T+3時間"),
+    ("T0 の 2 時間前 (T-2時間)", "T-2時間"),
+    ("T+3時間 (2026-11-15 01:00)。T+4時間 に公開する", "T+3時間"),
+    ("T+3時間 (T0 の 3 時間後)", "T+3時間"),
+    # 期限そのものが早すぎる行は、後ろに別の時点があっても、その期限のまま評価する
+    ("T0 まで。T+4時間 に公開する", "T0"),
+    ("T0 (T+4時間 の公開より前)", "T0"),
+    ("T0 の作業の前 (T+4時間 の公開より前)", "T0"),
+    ("T-30分 (2026-11-14 21:30)。T+4時間 に公開する", "T-30分"),
+    ("T-30分 (T+4時間 の公開より前)", "T-30分"),
+])
+def test_main_point_reads_deadline_not_base(text, expected):
+    assert load_module().main_point(text).group(0) == expected
+
+
+@pytest.mark.parametrize("value, expected", [
+    pytest.param("T0 の 3 時間後 (T+3時間)", [], id="offset-in-parentheses"),
+    pytest.param("T0 から数えて T+3時間", [], id="offset-at-end"),
+    pytest.param("T0 の 5 時間後 (T+5時間)",
+                 ["「切り戻しの判断期限」の時点「T+5時間」がタイムラインにありません。タイムラインに行を足す"], id="not-in-timeline"),
+    pytest.param("T0 まで", ["切り戻しの判断期限「T0」が T0 より後の時点ではありません。"
+                 "切り替えを始めた後の、切り戻すかを決める最後の時点を書く"], id="t0-itself"),
+])
+def test_deadline_written_with_base_point(tmp_path, value, expected):
+    code, messages, output = run_text(
+        tmp_path, sample_with("切り戻しの判断期限: T+3時間 (2026-11-15 01:00)", f"切り戻しの判断期限: {value}"))
+    assert (code, messages) == (1 if expected else 0, expected), output
+
+
+def test_placeholder_rule_matches_runbook_check():
+    """Skill ごとに複製している未記入の印の判定が、runbook-check.py とずれていない。"""
+    runbook = PLUGIN / "skills" / "runbook-writer" / "scripts" / "runbook-check.py"
+    assert load_module().PLACEHOLDER.pattern == load_module(runbook).PLACEHOLDER.pattern
 
 
 def test_usage_errors(tmp_path):

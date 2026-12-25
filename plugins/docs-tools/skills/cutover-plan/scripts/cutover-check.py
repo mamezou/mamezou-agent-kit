@@ -10,7 +10,9 @@ Markdown の計画書を読み、次の違反を [NG] の行で出す。標準�
 - 先頭の計画の前提の表に、計画名、対象システム、移行責任者、T0 の日時、時間帯、最終更新日がない。
   T0 の日時が YYYY-MM-DD HH:MM の、最終更新日が YYYY-MM-DD の実在する日時でない
 - タイムライン、作業手順と担当、Go/No-Go 判定基準、切り戻し手順、切り替え後の確認項目、
-  連絡体制の表に必須の列がない。行がない。必須の列が空である
+  連絡体制の表に必須の列がない。行がない。必須の列が空である。
+  必須の列がそろう表が章に2つ以上あるときは、書いた順につないで1つの表として見る
+- 移行責任者、判定者、切り戻しの判断者と、表の担当・確認者などの列が「未定」「-」などである
 - タイムラインと作業手順の時点が T-1日、T0、T+30分 の形でない。タイムラインの時点か日時が
   古い順でない。切り替え前 (T-)、T0、切り替え後 (T+) の行のどれかがない。
   T0 の行の日時が計画の前提の表の T0 の日時と違う
@@ -54,6 +56,11 @@ REQUIRED_LABELS = {
     "切り戻し手順": ("切り戻しを判断する条件", "切り戻しの判断者", "切り戻しの判断期限"),
 }
 
+# 人や役割を書く見出し語、計画の前提の表の項目、表の列。「未定」「-」のままにしない
+OWNER_LABELS = ("判定者", "切り戻しの判断者")
+OWNER_FIELD = "移行責任者"
+OWNER_COLUMNS = ("担当", "担当者", "確認者", "確認する人", "判定者", "判断者")
+
 METADATA_FIELDS = ("計画名", "対象システム", "移行責任者", "T0 の日時", "時間帯", "最終更新日")
 
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
@@ -69,9 +76,24 @@ LIST_ITEM = re.compile(r"^[ \t]*(?:[-*+]|[0-9]+[.)])[ \t]+")
 # T0 からの相対の時点。T0、T-1日、T-2時間、T+30分 のように、符号と数と単位 (日・時間・分) を1つずつ書く。
 # 符号は半角の「-」「+」と、全角の「−」(U+2212) を受け付ける
 T_POINT = re.compile(r"(?<![A-Za-z0-9])T(?:0|([-+−])([0-9]+)(日|時間|分))(?![0-9])")
+# 期限が「T0 まで」「T0 に」の形か、時点だけで終わる形。これ以外の T0 は、期限を数える基準とみなす
+POINT_ENDS = re.compile(r"[ \t]*(?:[(（][^()（）]*[)）])?[ \t]*(?:まで|迄|に(?!対)|$)")
+# 「T-2時間 の 5 時間後 (T+3時間)」の、時点と括弧の間
+OFFSET_WORDS = re.compile(r"[ \t]*の[^()（）]*[0-9][ \t]*(?:日|時間|分)[ \t]*[前後][ \t]*[(（][^()（）]*")
+# 括弧の中の時点の後にあれば、期限の言い換えでなく、別の出来事の説明とみなす
+PARTICLE = re.compile(r"[ \t]*(?:の|に|から|より|を|は|が|で|以降)")
 UNITS = {"日": 24 * 60, "時間": 60, "分": 1}
 POINT_FORM = "T-1日、T0、T+30分 の形 (T、符号、数、単位の日・時間・分)"
 DATETIME_FORM = "2026-11-14 22:00 の形式 (YYYY-MM-DD HH:MM、24時間制)"
+
+# 担当や判断者が決まっていないことを示す値。「未定。後日決める」「担当者未定」も含む。
+# 「未定義の値の担当」のような語の一部と、「- DB 担当」のような記号の後に中身がある値は含まない
+NO_OWNER = re.compile(
+    r"[\s(（*`]*"
+    r"(?:(?:(?:担当|判断|判定|確認|責任)者?(?:は|が)?)?"
+    r"(?:未定|未確定|未設定|未決(?:定)?|不明|なし|無し|調整中|検討中|要確認|要検討|[nN]/?[aA])(?=$|[\s。、,.:：()（）*`])"
+    r"|[-‐–—―−－ー/／?？…]+[\s)）*`]*(?:$|[。(（]))"
+)
 
 # 未記入の印とみなす <...> の判定に使う文字の範囲
 JAPANESE = "\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff々〆"
@@ -118,11 +140,6 @@ def cells(row):
     return [c.strip().replace("\\|", "|") for c in CELL_DELIMITER.split(s)]
 
 
-def cell(row, header, column):
-    col = header.index(column)
-    return row[col].strip() if col < len(row) else ""
-
-
 def valid_date(value):
     if not DATE.fullmatch(value):
         return False
@@ -155,6 +172,31 @@ def point_of(text):
     """セルの値が時点だけなら T0 からの分を、そうでなければ None を返す。"""
     m = T_POINT.fullmatch(text.strip())
     return None if m is None else minutes_of(m)
+
+
+def main_point(text):
+    """文章から、判定や期限の時点を1つ選んで返す。時点がなければ None を返す。
+
+    最初の文の最初の時点を使う。ただし「T0 の 3 時間後 (T+3時間)」のように、最初の時点が
+    数え始めの基準のときは、括弧の中の言い換えか、後に続く時点を使う。
+    """
+    sentence = next((s for s in text.split("。") if T_POINT.search(s)), None)
+    if sentence is None:
+        return None
+    first, *rest = T_POINT.finditer(sentence)
+    if POINT_ENDS.match(sentence, first.end()):
+        return first
+    inside, outside = [], []
+    for m in rest:
+        before = sentence[:m.start()]
+        if len(re.findall("[(（]", before)) > len(re.findall("[)）]", before)):
+            if not PARTICLE.match(sentence, m.end()):
+                inside.append(m)
+        else:
+            outside.append(m)
+    if minutes_of(first) == 0:
+        return next((m for m in inside + outside if minutes_of(m) != 0), first)
+    return next((m for m in inside if OFFSET_WORDS.fullmatch(sentence, first.end(), m.start())), first)
 
 
 def joined(values):
@@ -289,6 +331,9 @@ class CutoverPlan:
                 self.ng(table_line, f"計画の前提の表に「{name}」がありません")
             elif not fields[name][1]:
                 self.ng(fields[name][0], f"計画の前提の表の「{name}」が空です")
+        if OWNER_FIELD in fields:
+            i, value = fields[OWNER_FIELD]
+            self.check_owner(i, value, f"計画の前提の表の「{OWNER_FIELD}」")
         t0 = None
         if "T0 の日時" in fields:
             i, value = fields["T0 の日時"]
@@ -302,50 +347,62 @@ class CutoverPlan:
                 self.ng(i, f"最終更新日「{value}」が 2026-11-07 の形式 (YYYY-MM-DD) の実在する日付ではありません")
         return t0
 
+    def check_owner(self, index, value, where):
+        """担当や判断者の値が「未定」「-」などなら違反にする。空と未記入の印は、別の違反として出す。"""
+        if value and not PLACEHOLDER.search(value) and NO_OWNER.match(value):
+            self.ng(index, f"{where}が「{value}」です。役割かチーム名を書く")
+
+    def check_owner_columns(self, title, start, end):
+        """章の中のすべての表で、担当や確認者の列を見る。必須の列の空欄は check_required_table が出す。"""
+        required = REQUIRED_TABLES.get(title, ())
+        for _, header, body in self.tables(start, end):
+            complete = bool(required) and set(required) <= set(header)
+            for i, row in body:
+                for column, value in zip(header, row + [""] * (len(header) - len(row))):
+                    if column not in OWNER_COLUMNS:
+                        continue
+                    if not value and not (complete and column in required):
+                        self.ng(i, f"{title}の表の「{column}」が空です")
+                    self.check_owner(i, value, f"{title}の表の「{column}」")
+
     def check_required_table(self, title, start, end):
-        """必須の列と空欄を見る。必須の列がそろい行のある表を返し、無ければ None を返す。"""
+        """必須の列と空欄を見る。必須の列がそろう表の行を、書いた順につないで返す。
+
+        「事前」と「当日」のように表を分けてあっても、1つの表として扱う。
+        (最初の表の見出しの行の添字, [(行の添字, 表の中の行番号, {列: 値})]) を返し、行が無ければ None を返す。
+        """
         required = REQUIRED_TABLES[title]
         tables = self.tables(start, end)
-        complete = None
-        if tables:
-            # 目的の表の前に補助の表があってもよい。必須の列がそろう表を使い、無ければ列の多い表で不足を出す
-            scored = sorted(
-                tables,
-                key=lambda table: sum(column in table[1] for column in required),
-                reverse=True,
-            )
-            candidate = scored[0]
-            missing = [column for column in required if column not in candidate[1]]
-            if not missing:
-                complete = candidate
-        else:
-            candidate = None
-            missing = list(required)
-        if complete is None:
-            if candidate is None:
+        complete = [table for table in tables if set(required) <= set(table[1])]
+        if not complete:
+            if not tables:
                 self.ng(start, f"章「{title}」に{joined(required)}の列を持つ表がありません")
-            else:
-                self.ng(candidate[0], f"章「{title}」の表に必須の列{joined(missing)}がありません")
+                return None
+            # 補助の表があってもよい。必須の列が最も多い表で、不足する列を出す
+            best = max(tables, key=lambda table: sum(column in table[1] for column in required))
+            missing = [column for column in required if column not in best[1]]
+            self.ng(best[0], f"章「{title}」の表に必須の列{joined(missing)}がありません")
             return None
-        _, header, body = complete
-        if not body:
-            self.ng(start, f"{title}の表に行がありません")
-            return None
-        for number, (i, row) in enumerate(body, start=1):
-            for column in required:
-                if not cell(row, header, column):
-                    self.ng(i, f"{title}の表の{number}行目で「{column}」が空です")
-        return complete
+        rows = []
+        for table_line, header, body in complete:
+            if not body:
+                self.ng(table_line, f"{title}の表に行がありません")
+            for number, (i, values) in enumerate(body, start=1):
+                row = dict(zip(header, values + [""] * (len(header) - len(values))))
+                rows.append((i, number, row))
+                for column in required:
+                    if not row[column]:
+                        self.ng(i, f"{title}の表の{number}行目で「{column}」が空です")
+        return (complete[0][0], rows) if rows else None
 
     def check_timeline(self, table, t0):
         """タイムラインの時点と日時を見る。読めた時点 (T0 からの分) の集合を返す。"""
-        table_line, header, body = table
+        table_line, rows = table
         points = []
         prev_point = None
         prev_time = None
-        for i, row in body:
-            point = cell(row, header, "時点")
-            when = cell(row, header, "日時")
+        for i, _, row in rows:
+            point, when = row["時点"], row["日時"]
             minutes = None
             if point and not PLACEHOLDER.search(point):
                 minutes = point_of(point)
@@ -377,9 +434,8 @@ class CutoverPlan:
         return set(points)
 
     def check_step_points(self, table):
-        _, header, body = table
-        for number, (i, row) in enumerate(body, start=1):
-            point = cell(row, header, "時点")
+        for i, number, row in table[1]:
+            point = row["時点"]
             if point and not PLACEHOLDER.search(point) and point_of(point) is None:
                 self.ng(i, f"作業手順と担当の表の{number}行目の時点「{point}」が {POINT_FORM} ではありません")
 
@@ -421,6 +477,8 @@ class CutoverPlan:
                 self.ng(i, f"「{label}」の中身がありません。同じ行か、次の箇条書きに書く")
                 continue
             result[label] = (i, content)
+            if label in OWNER_LABELS:
+                self.check_owner(i, content, f"「{label}」")
         return result
 
     def point_label(self, labels, label, timeline):
@@ -430,7 +488,7 @@ class CutoverPlan:
         i, content = labels[label]
         if PLACEHOLDER.search(content):
             return None
-        m = T_POINT.search(content)
+        m = main_point(content)
         if m is None:
             self.ng(i, f"「{label}」に {POINT_FORM} の時点がありません")
             return None
@@ -461,6 +519,8 @@ class CutoverPlan:
         for title in REQUIRED_TABLES:
             if title in found:
                 tables[title] = self.check_required_table(title, *found[title])
+        for title in found:
+            self.check_owner_columns(title, *found[title])
         timeline = None
         if tables.get("タイムライン") is not None:
             # 読めた時点が1つもないときは、タイムラインとの突き合わせをしない
