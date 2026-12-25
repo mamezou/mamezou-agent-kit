@@ -7,7 +7,7 @@ mamezou が公開している AI エージェント向けの Skill・エージ�
 | [harness-ja](plugins/harness-ja/) | hook + Skill | クラウド変更コマンド(az / aws / cdk)は、手順書の Read と `[change-go: <案件>]` だけの行がなければ実行させない。`.claude/` 配下の書き換えは、`[harness-go]` だけの行がなければ実行させない。人に届く送信・投稿のツールは既定で止め、送付文面の内部パスやローカル拡張子も止める。正式資料向けの語彙・日付検査は任意。hook の変更案を、過去の会話の記録で試してから入れる道具を含む。変更後の自己検証 Skill と脅威モデル・安全境界文書の導入 Skill を含む |
 | [architecture-diagram](plugins/architecture-diagram/) | Skill | 構成図を draw.io で描くときの手順・原則・チェックリスト・テンプレート(AWS / Azure / ハイブリッド / オンプレミス)と、図の検査スクリプト |
 | [pptx-design](plugins/pptx-design/) | Skill | PowerPoint(.pptx)の視覚設計・ネイティブ図表・変形(Morph)と微小距離アニメーション制御・見せる資料から配る資料への変換・Copilot in PowerPoint 用カスタムスキル出力 |
-| [docs-tools](plugins/docs-tools/) | エージェント + Skill | 文書作業の分担。差分レビュー・リポジトリ調査の読み取り専用エージェント、長い資料の構成の骨子と点検、設計判断の記録(ADR)の作成と検査 (`adr-writer`)、個人を責めない (blameless) 形式の障害報告書 (ポストモーテム) の作成と構成検査 (`write-postmortem`)、障害対応・オンコール・エスカレーション用の運用 Runbook の作成と構成検査 (`runbook-writer`)、構成図や設計書からの脅威モデリング報告書の作成と検査 (`threat-model-writer`)、非機能要件定義書の作成と記入漏れ・曖昧表現の検査 (`nfr-writer`)、監視・SLO設計書の作成と構成検査 (`observability-design`)、システム移行・リリース切り替えのカットオーバー計画書の作成と構成検査 (`cutover-plan`)、性能・負荷試験計画書の作成と必須項目・数値基準の検査 (`performance-test-plan`)、計画の図解ページ作成、送付文面の実例利用と型と送付前チェック、作業ログ、前のセッションの会話の記録の検索、Codex CLI / Antigravity CLI (Gemini) へのクロスレビュー依頼 |
+| [docs-tools](plugins/docs-tools/) | エージェント + Skill | 文書作業の分担。差分レビュー・リポジトリ調査の読み取り専用エージェント、長い資料の構成の骨子と点検、設計判断の記録(ADR)の作成と検査 (`adr-writer`)、個人を責めない (blameless) 形式の障害報告書 (ポストモーテム) の作成と構成検査 (`write-postmortem`)、障害対応・オンコール・エスカレーション用の運用 Runbook の作成と構成検査 (`runbook-writer`)、構成図や設計書からの脅威モデリング報告書の作成と検査 (`threat-model-writer`)、非機能要件定義書の作成と記入漏れ・曖昧表現の検査 (`nfr-writer`)、監視・SLO設計書の作成と構成検査 (`observability-design`)、システム移行・リリース切り替えのカットオーバー計画書の作成と構成検査 (`cutover-plan`)、性能・負荷試験計画書の作成と必須項目・数値基準の検査 (`performance-test-plan`)、REST API 設計書の作成と対応漏れ・矛盾の検査 (`api-design-writer`)、計画の図解ページ作成、送付文面の実例利用と型と送付前チェック、作業ログ、前のセッションの会話の記録の検索、Codex CLI / Antigravity CLI (Gemini) へのクロスレビュー依頼 |
 
 hook は操作と応答を検査して止める道具、Skill は作業のときに読み込まれる知識、エージェントは調査やレビューを引き受ける読み取り専用の分担先です。
 エージェントごとの対応範囲は次のとおりです。
@@ -63,6 +63,7 @@ cp -r mamezou-agent-kit/plugins/docs-tools/skills/nfr-writer .github/skills/nfr-
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/cutover-plan .github/skills/cutover-plan
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/observability-design .github/skills/observability-design
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/performance-test-plan .github/skills/performance-test-plan
+cp -r mamezou-agent-kit/plugins/docs-tools/skills/api-design-writer .github/skills/api-design-writer
 
 # 例: Codex / Antigravity / Copilot 共通の個人ディレクトリ(~/.agents/skills/)へ置く場合
 mkdir -p ~/.agents/skills
@@ -168,6 +169,25 @@ python3 .agents/skills/performance-test-plan/scripts/performance-test-check.py d
 ```
 
 検出できることとできないことは、`plugins/docs-tools/skills/performance-test-plan/SKILL.md` の「検査スクリプト」の節にあります。
+
+### REST API 設計書の作成(docs-tools の api-design-writer)
+
+`api-design-writer` は、要件メモや既存のエンドポイント一覧から、REST API の設計書を作る Skill です。
+テンプレート(`templates/api-design.md`)を複製して、リソース設計・エンドポイント一覧・リクエスト/レスポンス定義・エラー体系・認証認可・ページング・冪等性・バージョニングと互換性方針・未確認事項の9章を埋めます。
+架空の備品予約サービスを題材にした完成サンプル(`samples/equipment-booking-sample.md`)が、8つの操作の書き方の見本になります。
+書き終えたら、同梱の検査スクリプトで、一覧と詳細定義の対応漏れ、未定義のエラーコードの参照、認可の欄の未記入、更新系の操作の冪等性の方針の欠落、未定の値、未記入の印を確かめます。
+置き場と呼び方は他の Skill と同じで、Claude Code では `/docs-tools:api-design-writer` で呼びます。
+
+検査スクリプトは python3(標準ライブラリだけ)で動き、ネットワークへは接続しません。違反がなければ終了コード 0、違反があれば 1 を返します。
+
+```sh
+# 例: Codex / Antigravity 向けにプロジェクトへ置き、書いた設計書を検査する
+mkdir -p .agents/skills
+cp -r mamezou-agent-kit/plugins/docs-tools/skills/api-design-writer .agents/skills/api-design-writer
+python3 .agents/skills/api-design-writer/scripts/api-design-check.py docs/api/api-design-booking.md
+```
+
+検出できることとできないことは、`plugins/docs-tools/skills/api-design-writer/SKILL.md` の「検査スクリプト」の節にあります。
 
 ### 運用 Runbook の作成(docs-tools の runbook-writer)
 
