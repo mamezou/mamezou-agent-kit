@@ -10,6 +10,10 @@
 # skills/runbook-writer/ の完成サンプルとテンプレート、tests/fixtures/runbook-bad.md、完成サンプルを壊した文書を
 # runbook-check.py に通し、必須の章と表、未記入の印、説明文の消し忘れの検査を確かめる。ヒアドキュメント、
 # リダイレクト、比較式、型の引数、矢印、HTML 要素を足した文書が合格し、その近くの本物の置き換え印は出ることも確かめる。
+# skills/threat-model-writer/ の記入済みサンプル2種とテンプレート、tests/fixtures/threat-model-bad.md を
+# threat-model-check.py に通し、終了コードと主な違反の文言を確かめる。細かい検査は test_threat_model_check.py にある。
+# skills/nfr-writer/ の記入済みサンプルとテンプレート、tests/fixtures/nfr-bad.md を nfr-check.py に通し、
+# 終了コードと、行番号の付いた違反の文言を確かめる。
 # skills/cutover-plan/ の記入済みサンプルとテンプレート、tests/fixtures/cutover-bad.md、記入済みサンプルから必須の章や
 # 切り戻し手順の定義 (章、判断期限、判断者、手順の表) を壊した文書と、未記入の印を足した文書を cutover-check.py に通し、
 # サンプルが合格し、壊した文書が終了コード 1 で不合格になることを確かめる。
@@ -578,6 +582,73 @@ expect "RB-24 テンプレートの説明文の消し忘れを出す" has "テ�
 
 python3 "$RBCHECK" "$work/no-such-runbook.md" > /dev/null 2>&1
 expect_rc "RB-25 Runbook がなければ 2 で終わる" 2 $?
+
+# --- threat-model-check.py ---
+TMSKILL="$ROOT/skills/threat-model-writer"
+TMCHECK="$TMSKILL/scripts/threat-model-check.py"
+TMBAD="$SCRIPT_DIR/fixtures/threat-model-bad.md"
+for f in "$TMCHECK" "$TMSKILL/samples/web-api-sample.md" "$TMSKILL/samples/llm-agent-sample.md" \
+  "$TMSKILL/templates/threat-model.md" "$TMBAD"; do
+  if [[ ! -f "$f" ]]; then
+    echo "ファイルが見つかりません: $f" >&2
+    exit 1
+  fi
+done
+
+for name in web-api llm-agent; do
+  out=$(python3 "$TMCHECK" "$TMSKILL/samples/$name-sample.md" 2>&1)
+  expect_rc "TM-1 記入済みサンプルは 0 で終わる ($name)" 0 $?
+  expect "TM-2 記入済みサンプルの違反は 0 件 ($name)" has "NG: 0件" "$out"
+done
+
+out=$(python3 "$TMCHECK" "$TMBAD" 2>&1)
+expect_rc "TM-3 不良例は 1 で終わる" 1 $?
+expect "TM-4 不良例の欠けた章を出す" has "必須の章「保護資産」がありません" "$out"
+expect "TM-5 不良例の脅威 ID の重複を出す" has "39行目: 脅威 ID「T-02」が重複しています" "$out"
+expect "TM-6 不良例の対処のない脅威を出す" has "40行目: 脅威「T-03」に対策も受容判断もありません" "$out"
+expect "TM-7 不良例の未記入の印を出す" has "60行目: 未記入の印「TODO」が残っています" "$out"
+expect "TM-8 不良例の存在しない ID への参照を出す" has "脅威一覧に存在しない ID「T-09」を参照しています" "$out"
+
+out=$(python3 "$TMCHECK" "$TMSKILL/templates/threat-model.md" 2>&1)
+expect_rc "TM-9 テンプレートは未記入のため 1 で終わる" 1 $?
+expect "TM-10 テンプレートに必須の7章がそろっている" not "必須の章" "$out"
+
+python3 "$TMCHECK" "$work/no-such-threat-model.md" > /dev/null 2>&1
+expect_rc "TM-11 報告書がなければ 2 で終わる" 2 $?
+
+# --- nfr-check.py ---
+# 記入済みサンプルが合格し、tests/fixtures/nfr-bad.md とテンプレートが理由付きで不合格になることを確かめる。
+# サンプルを1か所ずつ壊した文書と、数値の整合は test_nfr_check.py で見る
+NFCHECK="$ROOT/skills/nfr-writer/scripts/nfr-check.py"
+NFSAMPLE="$ROOT/skills/nfr-writer/samples/nfr-sample.md"
+NFTEMPLATE="$ROOT/skills/nfr-writer/templates/nfr.md"
+NFBAD="$SCRIPT_DIR/fixtures/nfr-bad.md"
+for f in "$NFCHECK" "$NFSAMPLE" "$NFTEMPLATE" "$NFBAD"; do
+  if [[ ! -f "$f" ]]; then
+    echo "ファイルが見つかりません: $f" >&2
+    exit 1
+  fi
+done
+
+out=$(python3 "$NFCHECK" "$NFSAMPLE" 2>&1)
+expect_rc "NF-1 記入済みサンプルは 0 で終わる" 0 $?
+expect "NF-2 記入済みサンプルの違反は 0 件" has "NG: 0件" "$out"
+
+out=$(python3 "$NFCHECK" "$NFBAD" 2>&1)
+expect_rc "NF-3 不良例は 1 で終わる" 1 $?
+expect "NF-4 不良例の欠けた分類を出す" has "必須の分類「移行性」がありません" "$out"
+expect "NF-5 不良例の要件ID の重複を行番号付きで出す" has "15行目: 要件ID「NFR-AVL-001」が重複しています" "$out"
+expect "NF-6 不良例の目標値の未記入を行番号付きで出す" has "15行目: 要件「NFR-AVL-001」の「目標値」が未記入です" "$out"
+expect "NF-7 不良例の検証方法の未記入を行番号付きで出す" has "22行目: 要件「NFR-PRF-002」の「検証方法」が未記入です" "$out"
+expect "NF-8 不良例の表の曖昧な表現を行番号付きで出す" has "21行目: 要件「NFR-PRF-001」の「目標値」に数値を伴わない曖昧な表現「高速に」" "$out"
+expect "NF-9 不良例の本文の曖昧な表現を行番号付きで出す" has "24行目: 数値を伴わない曖昧な表現「十分に」" "$out"
+
+out=$(python3 "$NFCHECK" "$NFTEMPLATE" 2>&1)
+expect_rc "NF-10 テンプレートは未記入のため 1 で終わる" 1 $?
+expect "NF-11 テンプレートに6分類がそろっている" not "必須の分類" "$out"
+
+python3 "$NFCHECK" "$work/no-such-nfr.md" > /dev/null 2>&1
+expect_rc "NF-12 定義書がなければ 2 で終わる" 2 $?
 
 # --- cutover-check.py ---
 # 記入済みサンプルが合格し、tests/fixtures/cutover-bad.md と、記入済みサンプルから必須の章・切り戻し手順の
