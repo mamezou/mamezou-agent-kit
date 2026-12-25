@@ -14,6 +14,9 @@
 # threat-model-check.py に通し、終了コードと主な違反の文言を確かめる。細かい検査は test_threat_model_check.py にある。
 # skills/nfr-writer/ の記入済みサンプルとテンプレート、tests/fixtures/nfr-bad.md を nfr-check.py に通し、
 # 終了コードと、行番号の付いた違反の文言を確かめる。
+# skills/cutover-plan/ の記入済みサンプルとテンプレート、tests/fixtures/cutover-bad.md、記入済みサンプルから必須の章や
+# 切り戻し手順の定義 (章、判断期限、判断者、手順の表) を壊した文書と、未記入の印を足した文書を cutover-check.py に通し、
+# サンプルが合格し、壊した文書が終了コード 1 で不合格になることを確かめる。
 # 末尾に PASS / FAIL 件数を出し、FAIL が 1 件でもあれば exit 1。
 #
 # 使い方: bash tests/run.sh   (リポジトリ内のどのディレクトリからでも実行できる)
@@ -646,6 +649,99 @@ expect "NF-11 テンプレートに6分類がそろっている" not "必須の�
 
 python3 "$NFCHECK" "$work/no-such-nfr.md" > /dev/null 2>&1
 expect_rc "NF-12 定義書がなければ 2 で終わる" 2 $?
+
+# --- cutover-check.py ---
+# 記入済みサンプルが合格し、tests/fixtures/cutover-bad.md と、記入済みサンプルから必須の章・切り戻し手順の
+# 定義を壊した文書と、未記入の印を足した文書が不合格 (終了コード 1) になることを確かめる
+COCHECK="$ROOT/skills/cutover-plan/scripts/cutover-check.py"
+COSAMPLE="$ROOT/skills/cutover-plan/samples/cutover-plan-sample.md"
+COTEMPLATE="$ROOT/skills/cutover-plan/templates/cutover-plan.md"
+COBAD="$SCRIPT_DIR/fixtures/cutover-bad.md"
+for f in "$COCHECK" "$COSAMPLE" "$COTEMPLATE" "$COBAD"; do
+  if [[ ! -f "$f" ]]; then
+    echo "ファイルが見つかりません: $f" >&2
+    exit 1
+  fi
+done
+
+out=$(python3 "$COCHECK" "$COSAMPLE" 2>&1)
+expect_rc "CP-1 記入済みサンプルは 0 で終わる" 0 $?
+expect "CP-2 記入済みサンプルの違反は 0 件" has "NG: 0件" "$out"
+
+out=$(python3 "$COCHECK" "$COBAD" 2>&1)
+expect_rc "CP-3 不良例は 1 で終わる" 1 $?
+expect "CP-4 不良例の欠けた章を出す" has "必須の章「連絡体制」がありません" "$out"
+expect "CP-5 不良例の切り戻し手順の表の欠落を出す" has "章「切り戻し手順」に「手順」、「作業」、「担当」、「完了の確認」の列を持つ表がありません" "$out"
+expect "CP-6 不良例の切り戻しの判断期限の欠落を出す" has "章「切り戻し手順」に「切り戻しの判断期限:」の行がありません" "$out"
+expect "CP-7 不良例の未記入の印 TODO を出す" has "未記入の印「TODO」が残っています" "$out"
+expect "CP-8 不良例の置き換え印を出す" has "未記入の印「<合格の基準>」が残っています" "$out"
+
+# co_variant <名前> <sed の式>: 記入済みサンプルを sed で1か所壊して検査する
+co_variant() {
+  sed -e "$2" "$COSAMPLE" > "$work/co-$1.md"
+  python3 "$COCHECK" "$work/co-$1.md" 2>&1
+}
+
+out=$(co_variant no-contact 's/^## 連絡体制$/## 連絡先/')
+expect_rc "CP-9 必須の見出しを変えると 1 で終わる" 1 $?
+expect "CP-10 必須の見出しの欠落を出す" has "必須の章「連絡体制」がありません" "$out"
+
+out=$(co_variant no-rollback '/^## 切り戻し手順$/,/^## 切り替え後の確認項目$/{/^## 切り替え後の確認項目$/!d;}')
+expect_rc "CP-11 切り戻し手順の章を消すと 1 で終わる" 1 $?
+expect "CP-12 切り戻し手順の章の欠落を出す" has "必須の章「切り戻し手順」がありません" "$out"
+expect "CP-13 切り戻し手順の章の欠落だけを出す" has "NG: 1件" "$out"
+
+out=$(co_variant no-deadline '/^切り戻しの判断期限: /d')
+expect_rc "CP-14 切り戻しの判断期限を消すと 1 で終わる" 1 $?
+expect "CP-15 切り戻しの判断期限の欠落を出す" has "章「切り戻し手順」に「切り戻しの判断期限:」の行がありません" "$out"
+
+out=$(co_variant empty-owner 's/^切り戻しの判断者: .*/切り戻しの判断者:/')
+expect_rc "CP-16 切り戻しの判断者が空なら 1 で終わる" 1 $?
+expect "CP-17 空の切り戻しの判断者を出す" has "「切り戻しの判断者」の中身がありません" "$out"
+
+out=$(co_variant early-deadline 's/^切り戻しの判断期限: T+3時間/切り戻しの判断期限: T-30分/')
+expect_rc "CP-18 T0 より前の判断期限は 1 で終わる" 1 $?
+expect "CP-19 T0 より前の判断期限を出す" has "切り戻しの判断期限「T-30分」が T0 より後の時点ではありません" "$out"
+
+out=$(co_variant deadline-off-timeline 's/^切り戻しの判断期限: T+3時間/切り戻しの判断期限: T+5時間/')
+expect_rc "CP-20 タイムラインにない判断期限は 1 で終わる" 1 $?
+expect "CP-21 タイムラインにない判断期限を出す" has "「切り戻しの判断期限」の時点「T+5時間」がタイムラインにありません" "$out"
+
+out=$(co_variant no-rollback-steps 's/^| 手順 | 作業 | 担当 | 完了の確認 |$/| 順 | 作業 | 担当 | 完了の確認 |/')
+expect_rc "CP-22 切り戻しの手順の表の列が欠けると 1 で終わる" 1 $?
+expect "CP-23 切り戻しの手順の表の列の欠落を出す" has "章「切り戻し手順」の表に必須の列「手順」がありません" "$out"
+
+out=$(co_variant tbd 's/^判定者: 移行責任者。/判定者: TBD。/')
+expect_rc "CP-24 未記入の印 TBD は 1 で終わる" 1 $?
+expect "CP-25 未記入の印 TBD を出す" has "未記入の印「TBD」が残っています" "$out"
+
+cp "$COSAMPLE" "$work/co-placeholder.md"
+printf '\n作業の後に <担当の役割> が結果を確かめる。\n' >> "$work/co-placeholder.md"
+out=$(python3 "$COCHECK" "$work/co-placeholder.md" 2>&1)
+expect_rc "CP-26 置き換え印が残ると 1 で終わる" 1 $?
+expect "CP-27 置き換え印を出す" has "未記入の印「<担当の役割>」が残っています" "$out"
+
+out=$(co_variant timeline-order 's/^| T+30分 | 2026-11-14 22:30 |/| T-3時間 | 2026-11-14 22:30 |/')
+expect_rc "CP-28 古い順でないタイムラインは 1 で終わる" 1 $?
+expect "CP-29 古い順でない時点を出す" has "タイムラインの時点「T-3時間」が前の行より前です" "$out"
+
+out=$(co_variant go-after-t0 's/^判定の時点: T-2時間/判定の時点: T+1時間/')
+expect_rc "CP-30 T0 より後の Go/No-Go の判定は 1 で終わる" 1 $?
+expect "CP-31 T0 より後の Go/No-Go の判定を出す" has "Go/No-Go の判定の時点「T+1時間」が T0 より後です" "$out"
+
+out=$(co_variant leftover-quote 's/^## 移行範囲$/## 移行範囲\n\n> 移すものと対象外を書く。/')
+expect_rc "CP-32 説明文の消し忘れは 1 で終わる" 1 $?
+expect "CP-33 説明文の消し忘れを出す" has "テンプレートの書き方の説明 (行頭が「>」の引用) が残っています" "$out"
+
+out=$(python3 "$COCHECK" "$COTEMPLATE" 2>&1)
+expect_rc "CP-34 テンプレートは未記入のため 1 で終わる" 1 $?
+expect "CP-35 テンプレートに必須の8章がそろっている" not "必須の章" "$out"
+expect "CP-36 テンプレートに切り戻しの見出し語がそろっている" not "の行がありません" "$out"
+expect "CP-37 テンプレートの置き換え印を出す" has "未記入の印「<計画名>」が残っています" "$out"
+expect "CP-38 テンプレートの説明文の消し忘れを出す" has "テンプレートの書き方の説明 (行頭が「>」の引用) が残っています" "$out"
+
+python3 "$COCHECK" "$work/no-such-plan.md" > /dev/null 2>&1
+expect_rc "CP-39 計画書がなければ 2 で終わる" 2 $?
 
 echo
 echo "PASS ${pass} / FAIL ${fail}"

@@ -7,7 +7,7 @@ mamezou が公開している AI エージェント向けの Skill・エージ�
 | [harness-ja](plugins/harness-ja/) | hook + Skill | クラウド変更コマンド(az / aws / cdk)は、手順書の Read と `[change-go: <案件>]` だけの行がなければ実行させない。`.claude/` 配下の書き換えは、`[harness-go]` だけの行がなければ実行させない。人に届く送信・投稿のツールは既定で止め、送付文面の内部パスやローカル拡張子も止める。正式資料向けの語彙・日付検査は任意。hook の変更案を、過去の会話の記録で試してから入れる道具を含む。変更後の自己検証 Skill と脅威モデル・安全境界文書の導入 Skill を含む |
 | [architecture-diagram](plugins/architecture-diagram/) | Skill | 構成図を draw.io で描くときの手順・原則・チェックリスト・テンプレート(AWS / Azure / ハイブリッド / オンプレミス)と、図の検査スクリプト |
 | [pptx-design](plugins/pptx-design/) | Skill | PowerPoint(.pptx)の視覚設計・ネイティブ図表・変形(Morph)と微小距離アニメーション制御・見せる資料から配る資料への変換・Copilot in PowerPoint 用カスタムスキル出力 |
-| [docs-tools](plugins/docs-tools/) | エージェント + Skill | 文書作業の分担。差分レビュー・リポジトリ調査の読み取り専用エージェント、長い資料の構成の骨子と点検、設計判断の記録(ADR)の作成と検査 (`adr-writer`)、個人を責めない (blameless) 形式の障害報告書 (ポストモーテム) の作成と構成検査 (`write-postmortem`)、障害対応・オンコール・エスカレーション用の運用 Runbook の作成と構成検査 (`runbook-writer`)、構成図や設計書からの脅威モデリング報告書の作成と検査 (`threat-model-writer`)、非機能要件定義書の作成と記入漏れ・曖昧表現の検査 (`nfr-writer`)、計画の図解ページ作成、送付文面の実例利用と型と送付前チェック、作業ログ、前のセッションの会話の記録の検索、Codex CLI / Antigravity CLI (Gemini) へのクロスレビュー依頼 |
+| [docs-tools](plugins/docs-tools/) | エージェント + Skill | 文書作業の分担。差分レビュー・リポジトリ調査の読み取り専用エージェント、長い資料の構成の骨子と点検、設計判断の記録(ADR)の作成と検査 (`adr-writer`)、個人を責めない (blameless) 形式の障害報告書 (ポストモーテム) の作成と構成検査 (`write-postmortem`)、障害対応・オンコール・エスカレーション用の運用 Runbook の作成と構成検査 (`runbook-writer`)、構成図や設計書からの脅威モデリング報告書の作成と検査 (`threat-model-writer`)、非機能要件定義書の作成と記入漏れ・曖昧表現の検査 (`nfr-writer`)、システム移行・リリース切り替えのカットオーバー計画書の作成と構成検査 (`cutover-plan`)、計画の図解ページ作成、送付文面の実例利用と型と送付前チェック、作業ログ、前のセッションの会話の記録の検索、Codex CLI / Antigravity CLI (Gemini) へのクロスレビュー依頼 |
 
 hook は操作と応答を検査して止める道具、Skill は作業のときに読み込まれる知識、エージェントは調査やレビューを引き受ける読み取り専用の分担先です。
 エージェントごとの対応範囲は次のとおりです。
@@ -60,6 +60,7 @@ cp -r mamezou-agent-kit/plugins/docs-tools/skills/write-postmortem .github/skill
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/runbook-writer .github/skills/runbook-writer
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/threat-model-writer .github/skills/threat-model-writer
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/nfr-writer .github/skills/nfr-writer
+cp -r mamezou-agent-kit/plugins/docs-tools/skills/cutover-plan .github/skills/cutover-plan
 
 # 例: Codex / Antigravity / Copilot 共通の個人ディレクトリ(~/.agents/skills/)へ置く場合
 mkdir -p ~/.agents/skills
@@ -96,6 +97,23 @@ python3 .agents/skills/nfr-writer/scripts/nfr-check.py docs/requirements/nfr-ord
 ```
 
 検出できることとできないことは、`plugins/docs-tools/skills/nfr-writer/SKILL.md` の「検査スクリプト」の節にあります。
+
+### カットオーバー計画書の作成(docs-tools の cutover-plan)
+
+`cutover-plan` は、システム移行やリリース切り替えのカットオーバー計画書を作る Skill です。
+テンプレート(`templates/cutover-plan.md`)を複製して、移行範囲・前提条件・タイムライン(T-n から T+n)・作業手順と担当・Go/No-Go 判定基準・切り戻し手順(判断期限を含む)・切り替え後の確認項目・連絡体制の8章を埋めます。
+架空の会員ポータルの会員データベースを、オンプレミスの DB サーバーからクラウドのマネージド DB へ移す計画を題材にした記入済みサンプル(`samples/cutover-plan-sample.md`)が、書き方の見本になります。
+書き終えたら、同梱の検査スクリプトで、必須の章と表の欠落、時点の形と並び、切り戻しの判断条件・判断者・判断期限の定義漏れ、未記入の印、テンプレートの説明文の消し忘れを確かめます。
+置き場と呼び方は他の Skill と同じで、Claude Code では `/docs-tools:cutover-plan` で呼びます。
+
+```sh
+# 例: Codex / Antigravity 向けにプロジェクトへ置き、書いた計画書を検査する
+mkdir -p .agents/skills
+cp -r mamezou-agent-kit/plugins/docs-tools/skills/cutover-plan .agents/skills/cutover-plan
+python3 .agents/skills/cutover-plan/scripts/cutover-check.py docs/cutover/cutover-member-db-20261114.md
+```
+
+検出できることとできないことは、`plugins/docs-tools/skills/cutover-plan/SKILL.md` の「検査スクリプト」の節にあります。
 
 ### 運用 Runbook の作成(docs-tools の runbook-writer)
 
