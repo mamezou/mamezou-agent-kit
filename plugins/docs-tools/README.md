@@ -113,8 +113,8 @@ Claude Code の会話の記録 (`~/.claude/projects/` 配下の JSONL) と `lib/
 | `skills/observability-design/SKILL.md` | サービスの監視・SLO設計書を作る手順。`nfr-writer`・`runbook-writer`・`adr-writer`・`write-postmortem` との使い分け、入力にする資料、作成手順、必須の7章 (対象サービス、監視シグナル、重大度と通知先、アラート設計、SLOとエラーバジェット、ダッシュボード、運用と見直し) の書き方、ID と参照の決まり、Claude Code / Codex / Antigravity / Copilot ごとの置き場と呼び方 |
 | `skills/observability-design/templates/observability-design.md` | 設計書のテンプレート。必須の7章、先頭の設計の前提の表、対象サービスの表、監視シグナル・重大度と通知先・アラート・SLO・ダッシュボードの表、運用と見直しの見出し語、章ごとの書き方の説明 |
 | `skills/observability-design/samples/web-service-sample.md` | 架空の Web サービス (宿泊予約サービス) を題材にした記入済みサンプル。メトリクス・ログ・トレース・合成監視、4段階の重大度と通知先、6件のアラート、3件の SLO とエラーバジェット、3つのダッシュボードを具体例で示す |
-| `skills/observability-design/scripts/observability-check.py` | 設計書の機械検査。`observability-check.py <設計書>` で単体でも実行できる。必須の7章の欠落と順と中身、設計の前提の表、対象サービスの必須項目、必須の表の列と空欄、メトリクス/ログ/トレースのそろい、ID の形式と重複と参照、アラート条件の単位付き数値と評価期間または連続回数、保持期間・初動の目安・対応時間・測定期間・更新間隔の数値と単位、通知先の未設定、運用と見直しの見出し語、未記入の印、テンプレートの説明文の消し忘れを見る。違反がなければ 0、違反があれば 1、読めないファイルなら 2 で終わる |
-| `tests/test_observability_check.py` | `observability-check.py` の回帰テスト。記入済みサンプルが合格し、必須の章の欠落、表や ID の不備、数値と単位の不備、通知先の未設定、未記入の印を1か所ずつ入れた文書が不合格になることと、テンプレート・README・マニフェストの記載を確かめる。実行方法は `test_postmortem_check.py` と同じ |
+| `skills/observability-design/scripts/observability-check.py` | 設計書の機械検査。`observability-check.py <設計書>` で単体でも実行できる。必須の7章の欠落と順と中身、設計の前提の表、対象サービスの必須項目、必須の表の列と空欄 (分けた表はつないで見る)、メトリクス/ログ/トレースのそろい、ID の形式と重複と参照、アラート条件の単位付き数値と評価期間または連続回数、保持期間・初動の目安・対応時間・測定期間・更新間隔の数値と単位、責任者・通知先などの必須の欄の「未定」「-」、運用と見直しの見出し語、未記入の印、テンプレートの説明文の消し忘れを見る。違反がなければ 0、違反があれば 1、読めないファイルなら 2 で終わる |
+| `tests/test_observability_check.py` | `observability-check.py` の回帰テスト。記入済みサンプルが合格し、必須の章の欠落、表や ID の不備、数値と単位の不備、必須の欄の「未定」、分けた表の2つ目の違反、未記入の印を1か所ずつ入れた文書が不合格になることと、式の閾値や「5 データポイント中 3 回」のような条件が合格することと、テンプレート・README・マニフェストの記載を確かめる。実行方法は `test_postmortem_check.py` と同じ |
 
 `skills/codex-review` は Codex CLI (`codex`) を別途インストールした環境で使う。対象ファイルの内容を
 OpenAI のサービスへ送るため、利用者が明示して呼んだときだけ使い、機密を含む成果物には使わない。

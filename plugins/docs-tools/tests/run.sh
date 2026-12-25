@@ -20,7 +20,7 @@
 # skills/observability-design/ の記入済みサンプルとテンプレート、tests/fixtures/observability-bad.md、記入済みサンプルから
 # 必須の章・アラート条件の数値と単位・通知先を壊した文書と、未記入の印を足した文書を observability-check.py に通し、
 # サンプルが合格し、壊した文書が終了コード 1 で不合格になることを確かめる。ID の桁の境界、評価期間の書き方、
-# GB のような単位も確かめ、細かい組み合わせは test_observability_check.py で見る。
+# GB のような単位、分けた表、「未定」の書き方、式の閾値、N 回中 M 回も確かめ、細かい組み合わせは test_observability_check.py で見る。
 # 末尾に PASS / FAIL 件数を出し、FAIL が 1 件でもあれば exit 1。
 #
 # 使い方: bash tests/run.sh   (リポジトリ内のどのディレクトリからでも実行できる)
@@ -820,6 +820,46 @@ expect "OB-27 GB の単位では違反がない" has "NG: 0件" "$out"
 
 python3 "$OBCHECK" "$work/no-such-observability.md" > /dev/null 2>&1
 expect_rc "OB-28 設計書がなければ 2 で終わる" 2 $?
+
+# アラート設計の表を AL-004 の前で2つに分ける。2つ目の表の行と、その行の ID への参照も見る
+ob_split='/^| AL-004 |/i\
+\
+| アラートID | 関連シグナル | 監視対象 | アラート条件 | 重大度 | 通知先 | 対応時間 |\
+|---|---|---|---|---|---|---|'
+out=$(ob_variant split-table "$ob_split")
+expect_rc "OB-29 分けた表は 0 で終わる" 0 $?
+expect "OB-30 分けた表では違反がない" has "NG: 0件" "$out"
+
+out=$(ob_variant split-duplicate "$ob_split
+s/^| AL-005 |/| AL-001 |/")
+expect_rc "OB-31 分けた表の間の ID の重複は 1 で終わる" 1 $?
+expect "OB-32 分けた表の間の ID の重複を出す" has "アラートID「AL-001」が重複しています" "$out"
+
+out=$(ob_variant split-condition "$ob_split
+s/接続数が上限の 90% 以上の状態が 10 分間続く/接続数が多い/")
+expect_rc "OB-33 2つ目の表の違反は 1 で終わる" 1 $?
+expect "OB-34 2つ目の表の条件の不備を出す" has "アラート「AL-004」の条件に単位付きの数値" "$out"
+
+out=$(ob_variant undecided-notify 's/一次当番の呼び出し `booking-oncall` とチャット `booking-alert` | 5 分以内 |/**未定**（後日決定） | 5 分以内 |/')
+expect_rc "OB-35 通知先が強調と説明の付いた未定なら 1 で終わる" 1 $?
+expect "OB-36 強調と説明の付いた未定を出す" has "アラート「AL-001」の「通知先」が未設定です" "$out"
+
+out=$(ob_variant undecided-owner 's/^設計の責任者: .*/設計の責任者: 未定/')
+expect_rc "OB-37 設計の責任者が未定なら 1 で終わる" 1 $?
+expect "OB-38 設計の責任者の未定を出す" has "「設計の責任者」が未設定です" "$out"
+
+# ob_condition <番号> <名前> <条件> <終了コード> <出力に含まれる語>: AL-001 のアラート条件を置き換えて検査する
+ob_condition() {
+  local out rc
+  out=$(ob_variant "condition-$1" "s#5xx エラー率が 5% 以上の状態が 5 分間続く#$3#")
+  rc=$?
+  expect_rc "OB-$1 $2の終了コードは $4" "$4" "$rc"
+  expect "OB-$1 $2の出力" has "$5" "$out"
+}
+ob_condition 39 "式の比率の閾値" '`error_rate > 0.01` が 5 分以上続く' 0 "NG: 0件"
+ob_condition 40 "バーンレートの倍率" 'バーンレートが 14.4 倍以上の状態が 10 分続く' 0 "NG: 0件"
+ob_condition 41 "N 回中 M 回" 'エラー率が 5% 以上の状態が 5 データポイント中 3 回' 0 "NG: 0件"
+ob_condition 42 "収集の間隔だけの条件" '5 分間隔で収集したエラー率が 5% 以上' 1 "アラート「AL-001」の条件に評価期間"
 
 echo
 echo "PASS ${pass} / FAIL ${fail}"

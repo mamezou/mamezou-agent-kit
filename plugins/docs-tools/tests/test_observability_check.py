@@ -6,6 +6,7 @@
 """
 
 from pathlib import Path
+import importlib.util
 import json
 import os
 import re
@@ -37,6 +38,13 @@ def run(path):
     )
     messages = [m.group(1) for m in map(NG_LINE.fullmatch, result.stdout.splitlines()) if m]
     return result.returncode, messages, result.stdout + result.stderr
+
+
+def load_module():
+    spec = importlib.util.spec_from_file_location("observability_check", CHECK)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def run_text(tmp_path, text):
@@ -373,6 +381,205 @@ def test_month_spellings_allowed(tmp_path, spelling):
     text = sample_with("見直し頻度: 3 か月ごと。", f"見直し頻度: {spelling}。")
     code, messages, output = run_text(tmp_path, text)
     assert (code, messages) == (0, []), output
+
+
+# ---- 分けた表 ----
+
+
+def table_header(name):
+    """記入済みサンプルの章の、表の見出しと区切りの2行を返す。"""
+    section = re.search(section_pattern(name), sample_text(), flags=re.MULTILINE | re.DOTALL).group(0)
+    lines = section.splitlines(keepends=True)
+    start = next(i for i, line in enumerate(lines) if line.startswith("|"))
+    return "".join(lines[start:start + 2])
+
+
+def split_before(text, name, row_start):
+    """row_start で始まる行の前で、章の表を2つに分ける。"""
+    return replace_once(text, f"\n{row_start}", f"\n\n### 続き\n\n{table_header(name)}{row_start}")
+
+
+SPLITS = [
+    ("監視シグナル", "| SIG-004 |"),
+    ("重大度と通知先", "| 中 |"),
+    ("アラート設計", "| AL-004 |"),
+    ("SLOとエラーバジェット", "| SLO-002 |"),
+    ("ダッシュボード", "| `booking-oncall-dashboard` |"),
+]
+
+
+def all_split():
+    text = sample_text()
+    for name, row_start in SPLITS:
+        text = split_before(text, name, row_start)
+    return text
+
+
+def test_split_tables_pass(tmp_path):
+    """分けた表の行をつないで見るため、2つ目の表の ID への参照と、種別のそろいは違反にならない。"""
+    code, messages, output = run_text(tmp_path, all_split())
+    assert (code, messages) == (0, []), output
+
+
+@pytest.mark.parametrize("old, new, expected", [
+    pytest.param("| 90 日 |", "| 90 |", "監視シグナル「SIG-004」の保持期間「90」に数値と単位", id="signal"),
+    pytest.param("| SIG-004 | ログ |", "| SIG-001 | ログ |", "シグナルID「SIG-001」が重複しています", id="duplicate-signal-id"),
+    pytest.param("| 1 営業日以内 | チャット `booking-ops` | 翌営業日", "| 1 営業日以内 | 未定 | 翌営業日",
+                 "重大度「中」の「通知先」が未設定です (「未定」)", id="severity"),
+    pytest.param("接続数が上限の 90% 以上の状態が 10 分間続く", "接続数が多い", "アラート「AL-004」の条件に単位付きの数値", id="alert"),
+    pytest.param("| AL-005 | SIG-004 |", "| AL-001 | SIG-004 |", "アラートID「AL-001」が重複しています", id="duplicate-alert-id"),
+    pytest.param("| AL-005 | SIG-004 |", "| AL-005 | SIG-999 |", "アラート「AL-005」が監視シグナルの表に存在しない ID「SIG-999」", id="alert-ref"),
+    pytest.param("| 95% 以上 |", "| 95 以上 |", "SLO「SLO-002」の目標値に単位付きの数値", id="slo"),
+    pytest.param("| 1 時間 | SLO-001、", "| 1 時間 | SLO-099、", "ダッシュボード「`booking-error-budget`」が存在しない ID「SLO-099」", id="dashboard-ref"),
+    pytest.param("| 運用チーム |", "|  |", "ダッシュボードの表の2行目で「利用者」が空です", id="empty-cell"),
+])
+def test_violations_in_second_table_are_reported(tmp_path, old, new, expected):
+    code, messages, output = run_text(tmp_path, replace_once(all_split(), old, new))
+    assert code == 1, output
+    assert any(m.startswith(expected) for m in messages), output
+
+
+def test_second_table_without_rows_fails(tmp_path):
+    text = replace_once(sample_text(), "\nAL-001 と AL-006 は", f"\n{table_header('アラート設計')}\nAL-001 と AL-006 は")
+    code, messages, output = run_text(tmp_path, text)
+    assert (code, messages) == (1, ["アラート設計の表に行がありません"]), output
+
+
+@pytest.mark.parametrize("cell, expected", [
+    ("チャット `booking-ops`", []),
+    ("未定", ["アラート設計の表の「通知先」が未設定です (「未定」)。アラート設計の表に実際に届く役割、チーム、チャット、呼び出しの名前を書く"]),
+    ("", ["アラート設計の表の「通知先」が空です"]),
+])
+def test_auxiliary_table_checks_only_notification(tmp_path, cell, expected):
+    """必須の列が欠けた表は補助の表とみなす。担当を見る cutover-check.py と同じく、通知先だけを見る。"""
+    extra = f"\n| アラートID | 通知先 | 備考 |\n|---|---|---|\n| AL-001 | {cell} |  |\n"
+    text = replace_once(sample_text(), "\nAL-001 と AL-006 は", f"{extra}\nAL-001 と AL-006 は")
+    code, messages, output = run_text(tmp_path, text)
+    assert (code, messages) == (1 if expected else 0, expected), output
+
+
+# ---- 決まっていない値 ----
+
+
+UNDECIDED = [
+    "未定", "未定。", "(未定)", "（未定）", "**未定**", "未定（後日決定）", "未定 (調整中)", "未定。後日決める", "未定です",
+    "現在調整中", "調整中", "検討中", "未確定", "不明", "要確認", "後日決定", "別途検討", "担当者未定", "通知先は未定",
+    "担当チーム未定", "なし", "無し", "該当なし", "TBD", "ＴＢＤ", "N/A", "n/a", "-", "`-`", "－", "ー", "—", "−", "--", "…",
+]
+
+
+@pytest.mark.parametrize("value", UNDECIDED)
+def test_undecided_values(value):
+    module = load_module()
+    assert module.undecided(value, module.NO_OWNER)
+    assert module.undecided(value)
+
+
+@pytest.mark.parametrize("value", [
+    "", "一次当番。代理は未定", "- DB 担当", "未定義データの確認担当", "不明点の窓口チーム", "チャット `booking-ops`", "NAT 担当",
+])
+def test_assigned_owners_pass(value):
+    module = load_module()
+    assert not module.undecided(value, module.NO_OWNER)
+
+
+@pytest.mark.parametrize("value", [
+    "未定義の応答を除いた件数 ÷ すべての件数", "不明なエラーの件数 ÷ すべての件数", "未確定 (仮押さえ) の予約件数 ÷ すべての予約件数",
+    "なし (週次の運用確認で扱う)", "なし。週次の運用確認で扱う", "NA リージョンの応答時間", "/healthz の応答時間",
+])
+def test_decided_values_pass(value):
+    assert not load_module().undecided(value)
+
+
+@pytest.mark.parametrize("value", ["未定。", "(未定)", "**未定**", "`-`", "未定（後日決定）", "担当者未定", "無し", "調整中", "なし。後日決める"])
+@pytest.mark.parametrize("old, owner", [
+    ("| 30 分以内 | チャット `booking-alert` | 30 分間応答", "重大度「高」"),
+    ("| 高 | チャット `booking-alert` | 30 分以内 |\n| AL-005", "アラート「AL-004」"),
+])
+def test_undecided_notification_fails(tmp_path, old, owner, value):
+    code, messages, output = run_text(tmp_path, sample_with(old, old.replace("チャット `booking-alert`", value)))
+    assert code == 1, output
+    assert len(messages) == 1 and messages[0].startswith(f"{owner}の「通知先」が未設定です (「{value}」)"), output
+
+
+@pytest.mark.parametrize("value", ["未定", "未定（後日決定）", "**未定**", "調整中", "-"])
+@pytest.mark.parametrize("pattern, expected", [
+    pytest.param(r"(?<=^\| サービス責任者 \| )[^|]+(?= \|$)", "設計の前提の表の「サービス責任者」が未設定です", id="service-owner"),
+    pytest.param(r"(?<=^\| 運用責任者 \| )[^|]+(?= \|$)", "設計の前提の表の「運用責任者」が未設定です", id="operation-owner"),
+    pytest.param(r"(?<=`booking-ops` \| )翌営業日[^|]+(?= \|$)", "重大度と通知先の表の3行目で「エスカレーション」が未設定です", id="escalation"),
+    pytest.param(r"(?<=予約確定、参照、取消 \| )[^|]+(?= \| 99\.9%)", "SLOとエラーバジェットの表の1行目で「SLI」が未設定です", id="sli"),
+    pytest.param(r"(?<= \| )直近 7 日間のバーンレート \(直近 7 日間の 5xx[^|]+(?= \|$)",
+                 "SLOとエラーバジェットの表の1行目で「消耗時の対応」が未設定です", id="budget-action"),
+    pytest.param(r"(?<= \| )90 日(?= \| )", "監視シグナルの表の4行目で「保持期間」が未設定です", id="retention"),
+    pytest.param(r"(?<=^設計の責任者: ).+$", "「設計の責任者」が未設定です", id="design-owner"),
+    pytest.param(r"(?<=^通知経路の試験: ).+$", "「通知経路の試験」が未設定です", id="notification-test"),
+])
+def test_undecided_required_fields_fail(tmp_path, pattern, expected, value):
+    text, count = re.subn(pattern, lambda _: value, sample_text(), flags=re.MULTILINE)
+    assert count == 1
+    code, messages, output = run_text(tmp_path, text)
+    assert (code, messages) == (1, [f"{expected} (「{value}」)"]), output
+
+
+def test_undecided_label_in_list_fails(tmp_path):
+    text, count = re.subn(r"^通知経路の試験: .+$", "通知経路の試験:\n\n- 未定", sample_text(), flags=re.MULTILINE)
+    assert count == 1
+    code, messages, output = run_text(tmp_path, text)
+    assert (code, messages) == (1, ["「通知経路の試験」が未設定です (「未定」)"]), output
+
+
+# ---- アラート条件の書き方 ----
+
+
+NO_THRESHOLD = "アラート「AL-001」の条件に単位付きの数値 (例: 5%、800 ミリ秒、10 件) がありません"
+NO_WINDOW = "アラート「AL-001」の条件に評価期間 (例: 5 分間) または連続回数 (例: 連続 3 回) がありません"
+
+
+@pytest.mark.parametrize("condition, expected", [
+    # 単位
+    ("直近 1 時間のバーンレートが 14.4 倍以上の状態が 5 分間続く", []),
+    ("使用量が 2 TB 以上の状態が 10 分間続く", []),
+    ("使用量が 500 GiB 以上の状態が 10 分間続く", []),
+    ("使用量が 1.5TiB 以上の状態が 10 分間続く", []),
+    ("応答時間が 3 s を超える状態が 5 分間続く", []),
+    ("未処理のメッセージが 100 個以上の状態が 5 分間続く", []),
+    # 式の閾値
+    ("`error_rate > 0.01` が 5 分間続く", []),
+    ("`sum(rate(errors[5m])) / sum(rate(requests[5m])) >= 0.05` が 5 分以上続く", []),
+    ("`error_rate > (14.4 * 0.001)` が 5 分間続く", []),
+    ("`up == 0` が 5 分間続く", []),
+    ("`error_rate > 0.01` (for: 5m)", []),
+    ("エラー率 > 0.01 の状態が 5 分間続く", []),
+    ("エラー率 > 5 の状態が 5 分間続く", [NO_THRESHOLD]),
+    ("`error_rate` が高い状態が 5 分間続く", [NO_THRESHOLD]),
+    # 評価期間
+    ("エラー率が 5% 以上の状態が 5 分以上続く", []),
+    ("エラー率が 5% 以上の状態が 10 分続く", []),
+    ("エラー率が 5% 以上の状態が 5 分以上継続する", []),
+    ("直近 5 分のエラー率が 5% 以上", []),
+    ("エラー率が高い状態が 5 分以上続く", [NO_THRESHOLD]),
+    ("直近 5 分のエラー率が高い", [NO_THRESHOLD]),
+    # 収集の間隔は、評価期間でも閾値でもない
+    ("5 分間隔で収集したエラー率が 5% 以上", [NO_WINDOW]),
+    ("1 時間間隔で収集したエラー率が 5% 以上", [NO_WINDOW]),
+    ("5 分間隔で収集したエラー率が高い", [NO_THRESHOLD, NO_WINDOW]),
+    ("5 分間隔で収集したエラー率が高い状態が 10 分間続く", [NO_THRESHOLD]),
+    ("5 分間隔で収集したエラー率が 5% 以上の状態が 10 分間続く", []),
+    # 連続回数と N 回中 M 回
+    ("エラー率が 5% 以上の状態が 3 回連続", []),
+    ("合成監視が 3 回連続で失敗する", []),
+    ("合成監視が 3 回続けて失敗する", []),
+    ("エラー率が 5% 以上の状態が 5 データポイント中 3 回", []),
+    ("エラー率が 5% 以上の状態が 5 データポイント中 3 データポイント", []),
+    ("エラー率が 5% 以上 (3/5 データポイント)", []),
+    ("5 分内の 3 データポイントでエラー率が 5% 以上", []),
+    ("合成監視が 5 回中 3 回失敗する", []),
+    ("合成監視が 3 回失敗する", [NO_WINDOW]),
+])
+def test_alert_condition_forms(tmp_path, condition, expected):
+    text = sample_with("5xx エラー率が 5% 以上の状態が 5 分間続く", condition)
+    code, messages, output = run_text(tmp_path, text)
+    assert (code, sorted(messages)) == (1 if expected else 0, sorted(expected)), output
 
 
 def test_missing_file_returns_2(tmp_path):

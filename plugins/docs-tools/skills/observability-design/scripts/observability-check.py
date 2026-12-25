@@ -11,13 +11,14 @@ Markdown の設計書を読み、次の違反を [NG] の行で出す。標準�
   最終更新日がないか空である。最終更新日が YYYY-MM-DD の実在する日付でない
 - 対象サービスの表に、サービスの目的、対象範囲、対象外、利用者への影響がないか空である
 - 監視シグナル、重大度と通知先、アラート設計、SLOとエラーバジェット、ダッシュボードの表に
-  必須の列がない。行がない。必須の列が空である
+  必須の列がない。行がない。必須の列が空である。
+  必須の列がそろう表が章に2つ以上あるときは、書いた順につないで1つの表として見る
 - 監視シグナルにメトリクス、ログ、トレースのどれかがない。種別の表記が違う。
   保持期間に数値と単位がない
 - SIG/AL/SLO の ID の形式が違うか重複している。存在しない ID を参照している
-- 通知先が空か、「未定」「未設定」「TBD」「-」などである。
+- 責任者、通知先、エスカレーション、SLI、消耗時の対応などの必須の欄が「未定」「調整中」「TBD」「-」などである。
   アラートの重大度が重大度と通知先の表にない
-- アラート条件に単位付きの数値がないか、評価期間または連続回数がない。
+- アラート条件に単位付きの数値 (式の比較は単位なしでもよい) がないか、評価期間または連続回数がない。
   対応時間、SLO の測定期間、ダッシュボードの更新間隔に数値と単位がない
 - SLO の目標値に単位付きの数値と比較の向きがない。エラーバジェットに単位付きの数値がない
 - 運用と見直しに、設計の責任者、見直し頻度、通知経路の試験、変更時の確認の行がないか中身がない
@@ -34,6 +35,7 @@ Markdown の設計書を読み、次の違反を [NG] の行で出す。標準�
 """
 import re
 import sys
+import unicodedata
 from datetime import datetime
 
 REQUIRED = (
@@ -51,6 +53,9 @@ REQUIRED_TABLES = {
 
 METADATA_FIELDS = ("対象サービス", "対象環境", "サービス責任者", "運用責任者", "最終更新日")
 SERVICE_FIELDS = ("サービスの目的", "対象範囲", "対象外", "利用者への影響")
+# 人や役割、届け先を書く欄。「なし」に理由が続いても、決まっていないとみなす
+NOTIFICATION = "通知先"
+OWNER_FIELDS = ("サービス責任者", "運用責任者", "設計の責任者")
 REQUIRED_LABELS = ("設計の責任者", "見直し頻度", "通知経路の試験", "変更時の確認")
 SIGNAL_TYPES = ("メトリクス", "ログ", "トレース", "合成監視")
 REQUIRED_SIGNAL_TYPES = ("メトリクス", "ログ", "トレース")
@@ -72,12 +77,37 @@ ANY_REF = re.compile(r"(?<![A-Za-z0-9_-])(?:SLO|AL)-[0-9]{3}(?![A-Za-z0-9_-])")
 SIG_TOKEN = re.compile(r"(?<![A-Za-z0-9_-])SIG-[0-9]+(?![A-Za-z0-9_-])")
 ANY_TOKEN = re.compile(r"(?<![A-Za-z0-9_-])(?:SLO|AL)-[0-9]+(?![A-Za-z0-9_-])")
 
-# 値を書いていないとみなすセルの全文
-BLANK = re.compile(
-    r"(?:[-ー—–―/／?？…]*|なし|未定|未設定|未記入|要確認|要検討|検討中|TBD|TODO|[nN]/?[aA]"
-    r"|別途(?:協議|検討|定める|調整)(?:する)?)",
+# 決まっていないことを示す値。全角の英数字と記号を半角に直し、強調とコードの記号を除いた値に当てる (undecided を参照)。
+# 語の後の区切りまで見るため、「未定義の値の件数」「不明なエラーの率」のような語の一部には当たらない
+UNDECIDED_SUBJECT = (
+    r"(?:(?:(?:担当|判断|判定|確認|責任|通知|連絡|対応|当番|宛|窓口|送信|チーム|チャット|役割|方法|内容|詳細|時期)(?:者|先)?){1,3}"
+    r"[ \t]*(?:は|が|も|:)?[ \t]*)?(?:現在|現時点では|まだ)?[ \t]*"
+)
+UNDECIDED_WORD = (
+    r"(?:未定|未決(?:定)?|未記入|TBD|TODO|決まっていない"
+    r"|別途(?:協議|検討|定める|調整|決定)(?:する)?|後日(?:決定|決める|検討|調整|記入|記載)(?:する)?)"
+)
+UNSETTLED_WORD = r"(?:未確定|未設定|不明|調整中|検討中|確認中|要確認|要検討|要調整)"
+NONE_WORD = r"(?:該当)?(?:なし|無し)|N/?A"
+POLITE = r"(?:です|である)?"
+OPENING = r"[\s(「【\[]*"
+CLOSING = r"[\s)」】\]]*"
+BOUNDARY = r"(?=$|[\s。、,.:;()「」【】\[\]])"
+DASHES = r"[-‐‑–—―−ーｰ─/?.・]+" + CLOSING + r"(?:$|[。(])"
+# 責任者と通知先。「なし。後日決める」「不明 (確認する)」のように説明が続いても、相手が決まっていないとみなす
+NO_OWNER = re.compile(
+    rf"{OPENING}(?:{UNDECIDED_SUBJECT}(?:{UNDECIDED_WORD}|{UNSETTLED_WORD}|{NONE_WORD}){POLITE}{BOUNDARY}|{DASHES})",
     re.IGNORECASE,
 )
+# 責任者と通知先のほかの欄。「なし (週次の運用確認で扱う)」のように理由を添えた「なし」と、
+# 「未確定 (仮押さえ) の予約件数」のように状態の名前として使った語は、決まった値とみなす
+NO_VALUE = re.compile(
+    rf"{OPENING}(?:{UNDECIDED_SUBJECT}(?:{UNDECIDED_WORD}{POLITE}{BOUNDARY}"
+    rf"|{UNSETTLED_WORD}{POLITE}{CLOSING}(?:\([^()]*\)?)?{CLOSING}(?:$|[。、,.:;])"
+    rf"|(?:{NONE_WORD}){POLITE}{CLOSING}[。.]?{CLOSING}$)|{DASHES})",
+    re.IGNORECASE,
+)
+MARKUP = re.compile(r"[*`_~]")
 
 # 未記入の印。runbook-check.py と同じ判定にそろえる。Skill は単独でコピーして使うため、共通化しない
 JAPANESE = "\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff々〆"
@@ -100,19 +130,46 @@ PLACEHOLDER = re.compile(
 )
 
 NUMBER = r"[0-9]+(?:\.[0-9]+)?"
+NUMBER_START = r"(?<![A-Za-z0-9_.])"
 MEASURED_VALUE = re.compile(
-    rf"(?<![A-Za-z0-9_.]){NUMBER}[ \t]*(?:%|％|件|回|ミリ秒|ms|秒|分|時間|リクエスト/秒|req/s|rps"
-    rf"|GB|GiB|MB|MiB|KB|KiB|バイト|台)"
+    rf"{NUMBER_START}{NUMBER}[ \t]*(?:%|％|パーセント(?!イル)|件|回|倍|個|台|マイクロ秒|ミリ秒|秒|分|時間|リクエスト/秒|バイト"
+    r"|(?:[µμu]s|ms|s|sec|req/s|rps|qps|[kKMGTP]i?B(?:ps)?|[kKMGT]bps)(?![A-Za-z0-9_]))"
 )
+# PromQL などの式の閾値。インラインコードの中の比較 (`error_rate > 0.01`、`up == 0`) は単位がなくても受け付ける。
+# 地の文では、比率と分かる 0.01 のような小数だけを受け付け、「エラー率 > 5」は単位がないとみなす
+COMPARISON_OPERATOR = r"(?:>=|<=|==|!=|>|<|≥|≤|≧|≦)"
+INLINE_CODE = re.compile(r"`([^`]+)`")
+CODE_THRESHOLD = re.compile(rf"{COMPARISON_OPERATOR}[ \t(]*-?{NUMBER}")
+RATIO_THRESHOLD = re.compile(rf"{COMPARISON_OPERATOR}[ \t]*0\.[0-9]+(?![0-9.])")
+
+PERIOD_UNIT = r"(?:秒|分|時間|日|週)"
+# 条件が続く長さか、集計する範囲。「5 分間隔で収集」の「5 分間」は収集の間隔なので含めない
 EVALUATION_WINDOW = re.compile(
-    rf"(?<![A-Za-z0-9_.]){NUMBER}[ \t]*(?:秒間|分間|時間|日間|週間|秒継続|分継続|時間継続|日継続|週継続)"
+    rf"{NUMBER_START}{NUMBER}[ \t]*(?:"
+    rf"{PERIOD_UNIT}間?(?:以上|超|を超えて)?[ \t]*(?:にわた|継続|持続|連続|続)"
+    r"|(?:秒|分|日|週)間(?!隔|の間隔)|時間(?!間隔|の間隔))"
+    rf"|(?:直近|過去)(?:の)?[ \t]*{NUMBER}[ \t]*{PERIOD_UNIT}(?!間隔)"
+    rf"|状態が[ \t]*{NUMBER}[ \t]*{PERIOD_UNIT}(?!間隔)"
+    rf"|(?<![A-Za-z0-9_])for:?[ \t]*{NUMBER}[ \t]*[smhd](?![A-Za-z0-9_])"
 )
-CONSECUTIVE_COUNT = re.compile(rf"連続[ \t]*{NUMBER}[ \t]*回")
+# 収集の間隔と、割合の分母にする時間。閾値の数値とみなさない
+INTERVAL = re.compile(rf"{NUMBER_START}{NUMBER}[ \t]*{PERIOD_UNIT}間?(?:の?間隔|ごと|毎|おき|あたり|当たり)")
+# 連続回数と、「5 データポイント中 3 回」のような N 回中 M 回
+SAMPLE = r"(?:データポイント|評価期間|期間|サンプル|回|点)"
+CONSECUTIVE_COUNT = re.compile(
+    rf"連続(?:して|で|する)?[ \t]*{NUMBER}[ \t]*{SAMPLE}"
+    rf"|{NUMBER_START}{NUMBER}[ \t]*{SAMPLE}(?:以上)?[ \t]*(?:連続|続けて)"
+    rf"|{NUMBER_START}{NUMBER}[ \t]*(?:(?:個|つ)の[ \t]*)?{SAMPLE}[ \t]*(?:中|のうち|の内)[ \t、]*(?:の[ \t]*)?"
+    rf"{NUMBER}[ \t]*(?:{SAMPLE}|個|つ)"
+    rf"|{PERIOD_UNIT}間?(?:内|以内)の[ \t]*{NUMBER}[ \t]*(?:個の[ \t]*)?データポイント"
+    rf"|{NUMBER_START}[0-9]+[ \t]*/[ \t]*[0-9]+[ \t]*(?:の[ \t]*)?データポイント"
+    rf"|データポイント[ \t]*[:：]?[ \t]*[0-9]+[ \t]*/[ \t]*[0-9]+"
+)
 DURATION_VALUE = re.compile(
     rf"(?<![A-Za-z0-9_.]){NUMBER}[ \t]*(?:ミリ秒|秒間|秒|分間|分|時間|営業日|日間|日|週間|週"
     rf"|か月間|か月|ヶ月間|ヶ月|ヵ月間|ヵ月|カ月間|カ月|年間|年)"
 )
-COMPARISON = re.compile(r"以上|以下|以内|未満|超(?:える|過)?|を下回る|>=|<=|>|<")
+COMPARISON = re.compile(r"以上|以下|以内|未満|超(?:える|過)?|を下回る|>=|<=|>|<|≥|≤|≧|≦")
 
 
 def strip_number(title):
@@ -143,15 +200,15 @@ def joined(values):
     return "、".join(f"「{value}」" for value in values)
 
 
-def blank(value):
-    return not value.strip() or BLANK.fullmatch(value.strip()) is not None
+def undecided(value, pattern=NO_VALUE):
+    """「未定」「-」などの、決まっていないことを示す値か。強調やコードの記号と、全角・半角の違いは無視する。"""
+    text = MARKUP.sub("", unicodedata.normalize("NFKC", value)).strip()
+    return bool(text) and pattern.match(text) is not None
 
 
-def get(row, header, column):
-    if column not in header:
-        return ""
-    index = header.index(column)
-    return row[index] if index < len(row) else ""
+def as_dict(header, values):
+    """行を {列: 値} にする。足りないセルは空とみなす。"""
+    return dict(zip(header, values + [""] * (len(header) - len(values))))
 
 
 def refs(pattern, value):
@@ -163,13 +220,14 @@ def malformed_refs(token_pattern, valid_pattern, value):
 
 
 def measurable(value):
-    return MEASURED_VALUE.search(value) is not None
+    if MEASURED_VALUE.search(value) or RATIO_THRESHOLD.search(value):
+        return True
+    return any(CODE_THRESHOLD.search(code) for code in INLINE_CODE.findall(value))
 
 
 def measurable_alert(value):
-    """評価期間を除いた残りに、閾値として測れる数値があるか。連続回数は閾値なので残す。"""
-    rest = EVALUATION_WINDOW.sub(" ", value)
-    return measurable(rest)
+    """評価期間と収集の間隔を除いた残りに、閾値として測れる数値があるか。連続回数は閾値なので残す。"""
+    return measurable(INTERVAL.sub(" ", EVALUATION_WINDOW.sub(" ", value)))
 
 
 def duration(value):
@@ -249,27 +307,50 @@ class ObservabilityDesign:
         tables = self.tables(start, end)
         return tables[0] if tables else None
 
-    def required_table(self, title, start, end):
-        """必須の列がそろう表を返す。無ければ違反を出して None を返す。"""
+    def check_required_table(self, title, start, end):
+        """必須の列と空欄と未定の値を見る。必須の列がそろう表の行を、書いた順につないで返す。
+
+        「API」と「バッチ」のように表を分けてあっても、1つの表として扱う。
+        [(行の添字, {列: 値})] を返し、行が無ければ None を返す。
+        """
         required = REQUIRED_TABLES[title]
         tables = self.tables(start, end)
-        if tables:
-            scored = sorted(
-                tables,
-                key=lambda table: sum(column in table[1] for column in required),
-                reverse=True,
-            )
-            candidate = scored[0]
-            missing = [column for column in required if column not in candidate[1]]
-            if not missing:
-                if not candidate[2]:
-                    self.ng(start, f"{title}の表に行がありません")
-                    return None
-                return candidate
-            self.ng(candidate[0], f"章「{title}」の表に必須の列{joined(missing)}がありません")
-        else:
-            self.ng(start, f"章「{title}」に{joined(required)}の列を持つ表がありません")
-        return None
+        complete = [table for table in tables if set(required) <= set(table[1])]
+        if not complete:
+            if not tables:
+                self.ng(start, f"章「{title}」に{joined(required)}の列を持つ表がありません")
+                return None
+            # 補助の表があってもよい。必須の列が最も多い表で、不足する列を出す
+            best = max(tables, key=lambda table: sum(column in table[1] for column in required))
+            missing = [column for column in required if column not in best[1]]
+            self.ng(best[0], f"章「{title}」の表に必須の列{joined(missing)}がありません")
+            return None
+        rows = []
+        for table_line, header, body in complete:
+            if not body:
+                self.ng(table_line, f"{title}の表に行がありません")
+            for number, (i, values) in enumerate(body, start=1):
+                row = as_dict(header, values)
+                rows.append((i, row))
+                for column in required:
+                    if not row[column]:
+                        self.ng(i, f"{title}の表の{number}行目で「{column}」が空です")
+                    elif column != NOTIFICATION and undecided(row[column]):
+                        self.ng(i, f"{title}の表の{number}行目で「{column}」が未設定です (「{row[column]}」)")
+                        row[column] = ""  # 同じ値で、単位や形式の違反を重ねて出さない
+        return rows or None
+
+    def check_auxiliary_tables(self, title, start, end):
+        """必須の列が欠けた補助の表でも、通知先の列は空欄と未定の値を見る。"""
+        required = REQUIRED_TABLES.get(title, ())
+        for _, header, body in self.tables(start, end):
+            if NOTIFICATION not in header or (required and set(required) <= set(header)):
+                continue
+            for i, values in body:
+                value = as_dict(header, values)[NOTIFICATION]
+                if not value:
+                    self.ng(i, f"{title}の表の「{NOTIFICATION}」が空です")
+                self.check_notification(i, f"{title}の表", value, f"{title}の表")
 
     def check_structure(self):
         found = {}
@@ -324,7 +405,7 @@ class ObservabilityDesign:
             i, value = fields_found[name]
             if not value.strip():
                 self.ng(i, f"{table_name}の「{name}」が空です")
-            elif name != "最終更新日" and blank(value):
+            elif name != "最終更新日" and undecided(value, NO_OWNER if name in OWNER_FIELDS else NO_VALUE):
                 self.ng(i, f"{table_name}の「{name}」が未設定です (「{value.strip()}」)")
         return fields_found
 
@@ -344,14 +425,6 @@ class ObservabilityDesign:
             if value.strip() and not PLACEHOLDER.search(value) and not valid_date(value.strip()):
                 self.ng(i, f"最終更新日「{value}」が 2026-12-14 の形式 (YYYY-MM-DD) の実在する日付ではありません")
 
-    def check_required_cells(self, title, table):
-        _, header, body = table
-        required = REQUIRED_TABLES[title]
-        for number, (i, row) in enumerate(body, start=1):
-            for column in required:
-                if not get(row, header, column).strip():
-                    self.ng(i, f"{title}の表の{number}行目で「{column}」が空です")
-
     def check_service_section(self, start, end):
         table = self.first_table(start, end)
         if table is None:
@@ -359,11 +432,10 @@ class ObservabilityDesign:
             return
         self.key_value_table(table, "対象サービスの表", SERVICE_FIELDS)
 
-    def check_id_column(self, table, id_column, pattern, label):
+    def check_id_column(self, rows, id_column, pattern, label):
         ids = {}
-        _, header, body = table
-        for i, row in body:
-            value = get(row, header, id_column).strip()
+        for i, row in rows:
+            value = row[id_column].strip()
             if not value:
                 continue
             if not pattern.fullmatch(value):
@@ -376,22 +448,21 @@ class ObservabilityDesign:
         return ids
 
     def check_notification(self, i, owner, value, table_title):
-        if value.strip() and blank(value):
+        if undecided(value, NO_OWNER):
             self.ng(i, f"{owner}の「通知先」が未設定です (「{value.strip()}」)。{table_title}に実際に届く役割、チーム、チャット、呼び出しの名前を書く")
 
-    def check_signals(self, table):
-        ids = self.check_id_column(table, "シグナルID", SIG_ID, "シグナルID")
-        _, header, body = table
+    def check_signals(self, rows):
+        ids = self.check_id_column(rows, "シグナルID", SIG_ID, "シグナルID")
         types = set()
-        for i, row in body:
-            sid = get(row, header, "シグナルID").strip() or f"{i + 1}行目"
-            kind = get(row, header, "種別").strip()
+        for i, row in rows:
+            sid = row["シグナルID"].strip() or f"{i + 1}行目"
+            kind = row["種別"].strip()
             if kind:
                 if kind not in SIGNAL_TYPES:
                     self.ng(i, f"監視シグナル「{sid}」の種別「{kind}」が{joined(SIGNAL_TYPES)}のどれでもありません")
                 else:
                     types.add(kind)
-            retention = get(row, header, "保持期間")
+            retention = row["保持期間"]
             if retention.strip() and not duration(retention):
                 self.ng(i, f"監視シグナル「{sid}」の保持期間「{retention}」に数値と単位 (例: 400 日、3 か月) がありません")
         missing = [kind for kind in REQUIRED_SIGNAL_TYPES if kind not in types]
@@ -399,28 +470,26 @@ class ObservabilityDesign:
             self.ng(None, f"監視シグナルに種別{joined(missing)}がありません。メトリクス、ログ、トレースをそれぞれ1行以上書く")
         return ids
 
-    def check_severities(self, table):
-        _, header, body = table
+    def check_severities(self, rows):
         severities = {}
-        for i, row in body:
-            severity = get(row, header, "重大度").strip()
+        for i, row in rows:
+            severity = row["重大度"].strip()
             if severity:
                 if severity in severities:
                     self.ng(i, f"重大度「{severity}」が重複しています (最初は{severities[severity] + 1}行目)")
                 else:
                     severities[severity] = i
-            self.check_notification(i, f"重大度「{severity or '未記入'}」", get(row, header, "通知先"), "重大度と通知先の表")
-            initial = get(row, header, "初動の目安")
+            self.check_notification(i, f"重大度「{severity or '未記入'}」", row["通知先"], "重大度と通知先の表")
+            initial = row["初動の目安"]
             if initial.strip() and not duration(initial):
                 self.ng(i, f"重大度「{severity or '未記入'}」の初動の目安「{initial}」に数値と単位 (例: 5 分以内、1 営業日以内) がありません")
         return severities
 
-    def check_alerts(self, table, signal_ids, severities):
-        ids = self.check_id_column(table, "アラートID", AL_ID, "アラートID")
-        _, header, body = table
-        for i, row in body:
-            alert_id = get(row, header, "アラートID").strip() or f"{i + 1}行目"
-            signal_text = get(row, header, "関連シグナル")
+    def check_alerts(self, rows, signal_ids, severities):
+        ids = self.check_id_column(rows, "アラートID", AL_ID, "アラートID")
+        for i, row in rows:
+            alert_id = row["アラートID"].strip() or f"{i + 1}行目"
+            signal_text = row["関連シグナル"]
             signal_refs = refs(SIG_REF, signal_text)
             if not signal_refs:
                 self.ng(i, f"アラート「{alert_id}」の「関連シグナル」に SIG-001 の形式の参照がありません")
@@ -430,28 +499,27 @@ class ObservabilityDesign:
                 if ref not in signal_ids:
                     self.ng(i, f"アラート「{alert_id}」が監視シグナルの表に存在しない ID「{ref}」を参照しています")
 
-            condition = get(row, header, "アラート条件")
+            condition = row["アラート条件"]
             if condition.strip():
                 if not measurable_alert(condition):
                     self.ng(i, f"アラート「{alert_id}」の条件に単位付きの数値 (例: 5%、800 ミリ秒、10 件) がありません")
                 if not (EVALUATION_WINDOW.search(condition) or CONSECUTIVE_COUNT.search(condition)):
                     self.ng(i, f"アラート「{alert_id}」の条件に評価期間 (例: 5 分間) または連続回数 (例: 連続 3 回) がありません")
 
-            severity = get(row, header, "重大度").strip()
+            severity = row["重大度"].strip()
             if severity and severity not in severities:
                 self.ng(i, f"アラート「{alert_id}」の重大度「{severity}」が重大度と通知先の表にありません")
-            self.check_notification(i, f"アラート「{alert_id}」", get(row, header, "通知先"), "アラート設計の表")
-            response = get(row, header, "対応時間")
+            self.check_notification(i, f"アラート「{alert_id}」", row["通知先"], "アラート設計の表")
+            response = row["対応時間"]
             if response.strip() and not duration(response):
                 self.ng(i, f"アラート「{alert_id}」の対応時間「{response}」に数値と単位 (例: 5 分以内、1 営業日以内) がありません")
         return ids
 
-    def check_slos(self, table, signal_ids):
-        ids = self.check_id_column(table, "SLO ID", SLO_ID, "SLO ID")
-        _, header, body = table
-        for i, row in body:
-            slo_id = get(row, header, "SLO ID").strip() or f"{i + 1}行目"
-            signal_text = get(row, header, "関連シグナル")
+    def check_slos(self, rows, signal_ids):
+        ids = self.check_id_column(rows, "SLO ID", SLO_ID, "SLO ID")
+        for i, row in rows:
+            slo_id = row["SLO ID"].strip() or f"{i + 1}行目"
+            signal_text = row["関連シグナル"]
             signal_refs = refs(SIG_REF, signal_text)
             if not signal_refs:
                 self.ng(i, f"SLO「{slo_id}」の「関連シグナル」に SIG-001 の形式の参照がありません")
@@ -461,29 +529,28 @@ class ObservabilityDesign:
                 if ref not in signal_ids:
                     self.ng(i, f"SLO「{slo_id}」が監視シグナルの表に存在しない ID「{ref}」を参照しています")
 
-            target = get(row, header, "目標値")
+            target = row["目標値"]
             if target.strip():
                 if not measurable(target):
                     self.ng(i, f"SLO「{slo_id}」の目標値に単位付きの数値 (例: 99.9%、800 ミリ秒) がありません")
                 if not COMPARISON.search(target):
                     self.ng(i, f"SLO「{slo_id}」の目標値に比較の向き (以上、以内、未満など) がありません")
-            period = get(row, header, "測定期間")
+            period = row["測定期間"]
             if period.strip() and not duration(period):
                 self.ng(i, f"SLO「{slo_id}」の測定期間「{period}」に数値と単位 (例: 30 日間、28 日間) がありません")
-            budget = get(row, header, "エラーバジェット")
+            budget = row["エラーバジェット"]
             if budget.strip() and not measurable(budget):
                 self.ng(i, f"SLO「{slo_id}」のエラーバジェットに単位付きの数値 (例: 43.2 分、5%、10 回) がありません")
         return ids
 
-    def check_dashboards(self, table, alert_ids, slo_ids):
-        _, header, body = table
+    def check_dashboards(self, rows, alert_ids, slo_ids):
         known = set(alert_ids) | set(slo_ids)
-        for i, row in body:
-            name = get(row, header, "ダッシュボード").strip() or f"{i + 1}行目"
-            interval = get(row, header, "更新間隔")
+        for i, row in rows:
+            name = row["ダッシュボード"].strip() or f"{i + 1}行目"
+            interval = row["更新間隔"]
             if interval.strip() and not duration(interval):
                 self.ng(i, f"ダッシュボード「{name}」の更新間隔「{interval}」に数値と単位 (例: 1 分、1 時間) がありません")
-            ref_text = get(row, header, "関連SLO/アラート")
+            ref_text = row["関連SLO/アラート"]
             references = refs(ANY_REF, ref_text)
             if not references:
                 self.ng(i, f"ダッシュボード「{name}」の「関連SLO/アラート」に SLO-001 または AL-001 の形式の参照がありません")
@@ -521,6 +588,8 @@ class ObservabilityDesign:
                 continue
             if not content:
                 self.ng(found_line, f"「{label}」の中身がありません。同じ行か、次の箇条書きに書く")
+            elif undecided(content, NO_OWNER if label in OWNER_FIELDS else NO_VALUE):
+                self.ng(found_line, f"「{label}」が未設定です (「{content}」)")
             elif label == "見直し頻度" and not duration(content):
                 self.ng(found_line, f"「見直し頻度」に数値と単位 (例: 3 か月ごと) がありません")
 
@@ -548,10 +617,11 @@ class ObservabilityDesign:
         tables = {}
         for title in REQUIRED_TABLES:
             if title in found:
-                table = self.required_table(title, *found[title])
-                if table is not None:
-                    self.check_required_cells(title, table)
-                    tables[title] = table
+                rows = self.check_required_table(title, *found[title])
+                if rows is not None:
+                    tables[title] = rows
+        for title in found:
+            self.check_auxiliary_tables(title, *found[title])
 
         signal_ids = self.check_signals(tables["監視シグナル"]) if "監視シグナル" in tables else {}
         severities = self.check_severities(tables["重大度と通知先"]) if "重大度と通知先" in tables else {}
