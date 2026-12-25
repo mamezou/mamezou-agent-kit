@@ -7,7 +7,7 @@ mamezou が公開している AI エージェント向けの Skill・エージ�
 | [harness-ja](plugins/harness-ja/) | hook + Skill | クラウド変更コマンド(az / aws / cdk)は、手順書の Read と `[change-go: <案件>]` だけの行がなければ実行させない。`.claude/` 配下の書き換えは、`[harness-go]` だけの行がなければ実行させない。人に届く送信・投稿のツールは既定で止め、送付文面の内部パスやローカル拡張子も止める。正式資料向けの語彙・日付検査は任意。hook の変更案を、過去の会話の記録で試してから入れる道具を含む。変更後の自己検証 Skill と脅威モデル・安全境界文書の導入 Skill を含む |
 | [architecture-diagram](plugins/architecture-diagram/) | Skill | 構成図を draw.io で描くときの手順・原則・チェックリスト・テンプレート(AWS / Azure / ハイブリッド / オンプレミス)と、図の検査スクリプト |
 | [pptx-design](plugins/pptx-design/) | Skill | PowerPoint(.pptx)の視覚設計・ネイティブ図表・変形(Morph)と微小距離アニメーション制御・見せる資料から配る資料への変換・Copilot in PowerPoint 用カスタムスキル出力 |
-| [docs-tools](plugins/docs-tools/) | エージェント + Skill | 文書作業の分担。差分レビュー・リポジトリ調査の読み取り専用エージェント、長い資料の構成の骨子と点検、設計判断の記録(ADR)の作成と検査 (`adr-writer`)、個人を責めない (blameless) 形式の障害報告書 (ポストモーテム) の作成と構成検査 (`write-postmortem`)、障害対応・オンコール・エスカレーション用の運用 Runbook の作成と構成検査 (`runbook-writer`)、構成図や設計書からの脅威モデリング報告書の作成と検査 (`threat-model-writer`)、非機能要件定義書の作成と記入漏れ・曖昧表現の検査 (`nfr-writer`)、監視・SLO設計書の作成と構成検査 (`observability-design`)、システム移行・リリース切り替えのカットオーバー計画書の作成と構成検査 (`cutover-plan`)、計画の図解ページ作成、送付文面の実例利用と型と送付前チェック、作業ログ、前のセッションの会話の記録の検索、Codex CLI / Antigravity CLI (Gemini) へのクロスレビュー依頼 |
+| [docs-tools](plugins/docs-tools/) | エージェント + Skill | 文書作業の分担。差分レビュー・リポジトリ調査の読み取り専用エージェント、長い資料の構成の骨子と点検、設計判断の記録(ADR)の作成と検査 (`adr-writer`)、個人を責めない (blameless) 形式の障害報告書 (ポストモーテム) の作成と構成検査 (`write-postmortem`)、障害対応・オンコール・エスカレーション用の運用 Runbook の作成と構成検査 (`runbook-writer`)、構成図や設計書からの脅威モデリング報告書の作成と検査 (`threat-model-writer`)、非機能要件定義書の作成と記入漏れ・曖昧表現の検査 (`nfr-writer`)、監視・SLO設計書の作成と構成検査 (`observability-design`)、システム移行・リリース切り替えのカットオーバー計画書の作成と構成検査 (`cutover-plan`)、性能・負荷試験計画書の作成と必須項目・数値基準の検査 (`performance-test-plan`)、計画の図解ページ作成、送付文面の実例利用と型と送付前チェック、作業ログ、前のセッションの会話の記録の検索、Codex CLI / Antigravity CLI (Gemini) へのクロスレビュー依頼 |
 
 hook は操作と応答を検査して止める道具、Skill は作業のときに読み込まれる知識、エージェントは調査やレビューを引き受ける読み取り専用の分担先です。
 エージェントごとの対応範囲は次のとおりです。
@@ -62,6 +62,7 @@ cp -r mamezou-agent-kit/plugins/docs-tools/skills/threat-model-writer .github/sk
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/nfr-writer .github/skills/nfr-writer
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/cutover-plan .github/skills/cutover-plan
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/observability-design .github/skills/observability-design
+cp -r mamezou-agent-kit/plugins/docs-tools/skills/performance-test-plan .github/skills/performance-test-plan
 
 # 例: Codex / Antigravity / Copilot 共通の個人ディレクトリ(~/.agents/skills/)へ置く場合
 mkdir -p ~/.agents/skills
@@ -140,6 +141,33 @@ python3 .agents/skills/cutover-plan/scripts/cutover-check.py docs/cutover/cutove
 ```
 
 検出できることとできないことは、`plugins/docs-tools/skills/cutover-plan/SKILL.md` の「検査スクリプト」の節にあります。
+
+### 性能・負荷試験計画書の作成(docs-tools の performance-test-plan)
+
+`performance-test-plan` は、性能・負荷試験の目的、対象範囲、負荷モデル、利用者操作のシナリオ比率、応答時間・スループット・エラー率の合格基準、ボトルネック観測方法、実施環境、終了条件を漏れなく定義する Skill です。
+テンプレート(`templates/performance-test-plan.md`)を複製して、目的と対象範囲・負荷モデル・試験シナリオ・合格基準・ボトルネック観測方法・実施環境・実施手順と終了条件・リスクと未確認事項の8章を埋めます。
+架空の EC サイトの夏期セール前の負荷試験を題材にした記入済みサンプル(`samples/ec-site-sample.md`)には、想定同時利用者数 600 人、4つのシナリオ比率、合格基準、監視指標、本番との差異、正常終了・中断・再実施の条件があります。
+書き終えたら、同梱の検査スクリプトで、必須の章と表の欠落、想定同時利用者数や時間の数値と単位、シナリオ比率の合計 100%、応答時間・スループット・エラー率の基準、観測指標、実施環境、終了条件、未記入の印を確かめます。
+
+作成手順はどのエージェントでも同じで、置き場と呼び方だけが違います。
+
+| エージェント | 配置先 | 呼び方 |
+|---|---|---|
+| Claude Code | docs-tools プラグインを導入する(手動なら `.claude/skills/performance-test-plan/`) | `/docs-tools:performance-test-plan`(手動配置では `/performance-test-plan`) |
+| OpenAI Codex | `.agents/skills/performance-test-plan/` または `~/.agents/skills/performance-test-plan/` | 「performance-test-plan の Skill で、このサービスの負荷試験計画書を作って」のように依頼する |
+| Google Antigravity | `.agents/skills/performance-test-plan/` または `~/.gemini/config/skills/performance-test-plan/` | 同上 |
+| GitHub Copilot | `.github/skills/performance-test-plan/` または `~/.copilot/skills/performance-test-plan/` | 同上 |
+
+検査スクリプトは python3(標準ライブラリだけ)で動き、ネットワークへは接続しません。違反がなければ終了コード 0、違反があれば 1 を返します。
+
+```sh
+# 例: Codex / Antigravity 向けにプロジェクトへ置き、書いた計画書を検査する
+mkdir -p .agents/skills
+cp -r mamezou-agent-kit/plugins/docs-tools/skills/performance-test-plan .agents/skills/performance-test-plan
+python3 .agents/skills/performance-test-plan/scripts/performance-test-check.py docs/performance/performance-test-shop.md
+```
+
+検出できることとできないことは、`plugins/docs-tools/skills/performance-test-plan/SKILL.md` の「検査スクリプト」の節にあります。
 
 ### 運用 Runbook の作成(docs-tools の runbook-writer)
 

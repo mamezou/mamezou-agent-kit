@@ -21,6 +21,9 @@
 # 必須の章・アラート条件の数値と単位・通知先を壊した文書と、未記入の印を足した文書を observability-check.py に通し、
 # サンプルが合格し、壊した文書が終了コード 1 で不合格になることを確かめる。ID の桁の境界、評価期間の書き方、
 # GB のような単位、分けた表、「未定」の書き方、式の閾値、N 回中 M 回も確かめ、細かい組み合わせは test_observability_check.py で見る。
+# skills/performance-test-plan/ の記入済みサンプルとテンプレート、tests/fixtures/performance-test-bad.md、記入済みサンプルから
+# 必須の章・想定同時利用者数・シナリオ比率・合格基準の数値を壊した文書と、未記入の印を足した文書を
+# performance-test-check.py に通し、細かい組み合わせは test_performance_test_check.py で見る。
 # 末尾に PASS / FAIL 件数を出し、FAIL が 1 件でもあれば exit 1。
 #
 # 使い方: bash tests/run.sh   (リポジトリ内のどのディレクトリからでも実行できる)
@@ -860,6 +863,72 @@ ob_condition 39 "式の比率の閾値" '`error_rate > 0.01` が 5 分以上続�
 ob_condition 40 "バーンレートの倍率" 'バーンレートが 14.4 倍以上の状態が 10 分続く' 0 "NG: 0件"
 ob_condition 41 "N 回中 M 回" 'エラー率が 5% 以上の状態が 5 データポイント中 3 回' 0 "NG: 0件"
 ob_condition 42 "収集の間隔だけの条件" '5 分間隔で収集したエラー率が 5% 以上' 1 "アラート「AL-001」の条件に評価期間"
+
+
+# --- performance-test-check.py ---
+# 記入済みサンプルが合格し、tests/fixtures/performance-test-bad.md と、記入済みサンプルから必須の章・
+# 想定同時利用者数・シナリオ比率・合格基準の数値を壊した文書と、未記入の印を足した文書が不合格 (終了コード 1) になることを確かめる
+PTCHECK="$ROOT/skills/performance-test-plan/scripts/performance-test-check.py"
+PTSAMPLE="$ROOT/skills/performance-test-plan/samples/ec-site-sample.md"
+PTTEMPLATE="$ROOT/skills/performance-test-plan/templates/performance-test-plan.md"
+PTBAD="$SCRIPT_DIR/fixtures/performance-test-bad.md"
+for f in "$PTCHECK" "$PTSAMPLE" "$PTTEMPLATE" "$PTBAD"; do
+  if [[ ! -f "$f" ]]; then
+    echo "ファイルが見つかりません: $f" >&2
+    exit 1
+  fi
+done
+
+out=$(python3 "$PTCHECK" "$PTSAMPLE" 2>&1)
+expect_rc "PT-1 記入済みサンプルは 0 で終わる" 0 $?
+expect "PT-2 記入済みサンプルの違反は 0 件" has "NG: 0件" "$out"
+
+out=$(python3 "$PTCHECK" "$PTBAD" 2>&1)
+expect_rc "PT-3 不良例は 1 で終わる" 1 $?
+expect "PT-4 不良例の欠けた章を出す" has "必須の章「実施環境」がありません" "$out"
+expect "PT-5 不良例の想定同時利用者数の欠落を出す" has "負荷モデルの表に「想定同時利用者数」がありません" "$out"
+expect "PT-6 不良例のシナリオ比率の不整合を出す" has "シナリオ比率の合計が 80% です" "$out"
+expect "PT-7 不良例の応答時間の不備を出す" has "合格基準「PC-001」の応答時間「速い」に数値と時間の単位" "$out"
+
+# pt_variant <名前> <sed の式>: 記入済みサンプルを sed で1か所壊して検査する
+pt_variant() {
+  sed -e "$2" "$PTSAMPLE" > "$work/pt-$1.md"
+  python3 "$PTCHECK" "$work/pt-$1.md" 2>&1
+}
+
+out=$(pt_variant no-environment 's/^## 実施環境$/## 試験環境/')
+expect_rc "PT-8 必須の見出しを変えると 1 で終わる" 1 $?
+expect "PT-9 必須の見出しの欠落を出す" has "必須の章「実施環境」がありません" "$out"
+
+out=$(pt_variant bad-users 's/| 想定同時利用者数 | 600 人 |/| 想定同時利用者数 | 多め |/')
+expect_rc "PT-10 数値でない同時利用者数は 1 で終わる" 1 $?
+expect "PT-11 数値でない同時利用者数を出す" has "負荷モデル「想定同時利用者数」の値「多め」に人数の数値と単位" "$out"
+
+out=$(pt_variant bad-ratio 's/| SC-004 | カートの内容を確認し、注文を確定する | 10% |/| SC-004 | カートの内容を確認し、注文を確定する | 5% |/')
+expect_rc "PT-12 比率の合計が 100% でなければ 1 で終わる" 1 $?
+expect "PT-13 比率の合計の不整合を出す" has "シナリオ比率の合計が 95% です" "$out"
+
+out=$(pt_variant bad-response 's/^| PC-001 | 全体 | 95 パーセンタイルで 2 秒以内 |/| PC-001 | 全体 | 速い |/')
+expect_rc "PT-14 数値でない応答時間の基準は 1 で終わる" 1 $?
+expect "PT-15 数値でない応答時間の基準を出す" has "合格基準「PC-001」の応答時間「速い」に数値と時間の単位" "$out"
+
+cp "$PTSAMPLE" "$work/pt-placeholder.md"
+printf '
+想定利用者数は <同時利用者数> に設定する。TODO
+' >> "$work/pt-placeholder.md"
+out=$(python3 "$PTCHECK" "$work/pt-placeholder.md" 2>&1)
+expect_rc "PT-16 置き換え印と TODO が残ると 1 で終わる" 1 $?
+expect "PT-17 置き換え印を出す" has "未記入の印「<同時利用者数>」が残っています" "$out"
+expect "PT-18 TODO を出す" has "未記入の印「TODO」が残っています" "$out"
+
+out=$(python3 "$PTCHECK" "$PTTEMPLATE" 2>&1)
+expect_rc "PT-19 テンプレートは未記入のため 1 で終わる" 1 $?
+expect "PT-20 テンプレートに必須の8章がそろっている" not "必須の章" "$out"
+expect "PT-21 テンプレートの置き換え印を出す" has "未記入の印「<計画名>」が残っています" "$out"
+expect "PT-22 テンプレートの説明文の消し忘れを出す" has "テンプレートの書き方の説明 (行頭が「>」の引用) が残っています" "$out"
+
+python3 "$PTCHECK" "$work/no-such-performance-test-plan.md" > /dev/null 2>&1
+expect_rc "PT-23 計画書がなければ 2 で終わる" 2 $?
 
 echo
 echo "PASS ${pass} / FAIL ${fail}"
