@@ -10,6 +10,8 @@
 # skills/runbook-writer/ の完成サンプルとテンプレート、tests/fixtures/runbook-bad.md、完成サンプルを壊した文書を
 # runbook-check.py に通し、必須の章と表、未記入の印、説明文の消し忘れの検査を確かめる。ヒアドキュメント、
 # リダイレクト、比較式、型の引数、矢印、HTML 要素を足した文書が合格し、その近くの本物の置き換え印は出ることも確かめる。
+# skills/threat-model-writer/ の記入済みサンプル2種とテンプレート、tests/fixtures/threat-model-bad.md を
+# threat-model-check.py に通し、終了コードと主な違反の文言を確かめる。細かい検査は test_threat_model_check.py にある。
 # 末尾に PASS / FAIL 件数を出し、FAIL が 1 件でもあれば exit 1。
 #
 # 使い方: bash tests/run.sh   (リポジトリ内のどのディレクトリからでも実行できる)
@@ -575,6 +577,39 @@ expect "RB-24 テンプレートの説明文の消し忘れを出す" has "テ�
 
 python3 "$RBCHECK" "$work/no-such-runbook.md" > /dev/null 2>&1
 expect_rc "RB-25 Runbook がなければ 2 で終わる" 2 $?
+
+# --- threat-model-check.py ---
+TMSKILL="$ROOT/skills/threat-model-writer"
+TMCHECK="$TMSKILL/scripts/threat-model-check.py"
+TMBAD="$SCRIPT_DIR/fixtures/threat-model-bad.md"
+for f in "$TMCHECK" "$TMSKILL/samples/web-api-sample.md" "$TMSKILL/samples/llm-agent-sample.md" \
+  "$TMSKILL/templates/threat-model.md" "$TMBAD"; do
+  if [[ ! -f "$f" ]]; then
+    echo "ファイルが見つかりません: $f" >&2
+    exit 1
+  fi
+done
+
+for name in web-api llm-agent; do
+  out=$(python3 "$TMCHECK" "$TMSKILL/samples/$name-sample.md" 2>&1)
+  expect_rc "TM-1 記入済みサンプルは 0 で終わる ($name)" 0 $?
+  expect "TM-2 記入済みサンプルの違反は 0 件 ($name)" has "NG: 0件" "$out"
+done
+
+out=$(python3 "$TMCHECK" "$TMBAD" 2>&1)
+expect_rc "TM-3 不良例は 1 で終わる" 1 $?
+expect "TM-4 不良例の欠けた章を出す" has "必須の章「保護資産」がありません" "$out"
+expect "TM-5 不良例の脅威 ID の重複を出す" has "39行目: 脅威 ID「T-02」が重複しています" "$out"
+expect "TM-6 不良例の対処のない脅威を出す" has "40行目: 脅威「T-03」に対策も受容判断もありません" "$out"
+expect "TM-7 不良例の未記入の印を出す" has "60行目: 未記入の印「TODO」が残っています" "$out"
+expect "TM-8 不良例の存在しない ID への参照を出す" has "脅威一覧に存在しない ID「T-09」を参照しています" "$out"
+
+out=$(python3 "$TMCHECK" "$TMSKILL/templates/threat-model.md" 2>&1)
+expect_rc "TM-9 テンプレートは未記入のため 1 で終わる" 1 $?
+expect "TM-10 テンプレートに必須の7章がそろっている" not "必須の章" "$out"
+
+python3 "$TMCHECK" "$work/no-such-threat-model.md" > /dev/null 2>&1
+expect_rc "TM-11 報告書がなければ 2 で終わる" 2 $?
 
 echo
 echo "PASS ${pass} / FAIL ${fail}"
