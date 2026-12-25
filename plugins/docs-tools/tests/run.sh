@@ -21,6 +21,10 @@
 # 必須の章・アラート条件の数値と単位・通知先を壊した文書と、未記入の印を足した文書を observability-check.py に通し、
 # サンプルが合格し、壊した文書が終了コード 1 で不合格になることを確かめる。ID の桁の境界、評価期間の書き方、
 # GB のような単位、分けた表、「未定」の書き方、式の閾値、N 回中 M 回も確かめ、細かい組み合わせは test_observability_check.py で見る。
+# skills/performance-test-plan/ の記入済みサンプルとテンプレート、tests/fixtures/performance-test-bad.md、記入済みサンプルから
+# 必須の章・想定同時利用者数・シナリオ比率・合格基準の数値を壊した文書と、未記入の印を足した文書を
+# performance-test-check.py に通す。分けた表、「未定」の書き方、中断の条件、合格判定、ID の参照切れ、合格の向きと範囲、開放型、
+# リスクなし、実務で使う単位の表記も確かめ、細かい組み合わせは test_performance_test_check.py で見る。
 # 末尾に PASS / FAIL 件数を出し、FAIL が 1 件でもあれば exit 1。
 #
 # 使い方: bash tests/run.sh   (リポジトリ内のどのディレクトリからでも実行できる)
@@ -860,6 +864,110 @@ ob_condition 39 "式の比率の閾値" '`error_rate > 0.01` が 5 分以上続�
 ob_condition 40 "バーンレートの倍率" 'バーンレートが 14.4 倍以上の状態が 10 分続く' 0 "NG: 0件"
 ob_condition 41 "N 回中 M 回" 'エラー率が 5% 以上の状態が 5 データポイント中 3 回' 0 "NG: 0件"
 ob_condition 42 "収集の間隔だけの条件" '5 分間隔で収集したエラー率が 5% 以上' 1 "アラート「AL-001」の条件に評価期間"
+
+
+# --- performance-test-check.py ---
+# 記入済みサンプルが合格し、tests/fixtures/performance-test-bad.md と、記入済みサンプルから必須の章・
+# 想定同時利用者数・シナリオ比率・合格基準の数値を壊した文書と、未記入の印を足した文書が不合格 (終了コード 1) になることを確かめる
+PTCHECK="$ROOT/skills/performance-test-plan/scripts/performance-test-check.py"
+PTSAMPLE="$ROOT/skills/performance-test-plan/samples/ec-site-sample.md"
+PTTEMPLATE="$ROOT/skills/performance-test-plan/templates/performance-test-plan.md"
+PTBAD="$SCRIPT_DIR/fixtures/performance-test-bad.md"
+for f in "$PTCHECK" "$PTSAMPLE" "$PTTEMPLATE" "$PTBAD"; do
+  if [[ ! -f "$f" ]]; then
+    echo "ファイルが見つかりません: $f" >&2
+    exit 1
+  fi
+done
+
+out=$(python3 "$PTCHECK" "$PTSAMPLE" 2>&1)
+expect_rc "PT-1 記入済みサンプルは 0 で終わる" 0 $?
+expect "PT-2 記入済みサンプルの違反は 0 件" has "NG: 0件" "$out"
+
+out=$(python3 "$PTCHECK" "$PTBAD" 2>&1)
+expect_rc "PT-3 不良例は 1 で終わる" 1 $?
+expect "PT-4 不良例の欠けた章を出す" has "必須の章「実施環境」がありません" "$out"
+expect "PT-5 不良例の想定同時利用者数の欠落を出す" has "負荷モデルの表に「想定同時利用者数」がありません" "$out"
+expect "PT-6 不良例のシナリオ比率の不整合を出す" has "シナリオ比率の合計が 80% です" "$out"
+expect "PT-7 不良例の応答時間の不備を出す" has "合格基準「PC-001」の応答時間「速い」に数値と時間の単位" "$out"
+
+# pt_variant <名前> <sed の式>: 記入済みサンプルを sed で1か所壊して検査する
+pt_variant() {
+  sed -e "$2" "$PTSAMPLE" > "$work/pt-$1.md"
+  python3 "$PTCHECK" "$work/pt-$1.md" 2>&1
+}
+
+out=$(pt_variant no-environment 's/^## 実施環境$/## 試験環境/')
+expect_rc "PT-8 必須の見出しを変えると 1 で終わる" 1 $?
+expect "PT-9 必須の見出しの欠落を出す" has "必須の章「実施環境」がありません" "$out"
+
+out=$(pt_variant bad-users 's/| 想定同時利用者数 | 600 人 |/| 想定同時利用者数 | 多め |/')
+expect_rc "PT-10 数値でない同時利用者数は 1 で終わる" 1 $?
+expect "PT-11 数値でない同時利用者数を出す" has "負荷モデル「想定同時利用者数」の値「多め」に人数の数値と単位" "$out"
+
+out=$(pt_variant bad-ratio 's/| SC-004 | カートの内容を確認し、注文を確定する | 10% |/| SC-004 | カートの内容を確認し、注文を確定する | 5% |/')
+expect_rc "PT-12 比率の合計が 100% でなければ 1 で終わる" 1 $?
+expect "PT-13 比率の合計の不整合を出す" has "シナリオ比率の合計が 95% です" "$out"
+
+out=$(pt_variant bad-response 's/^| PC-001 | 全体 | 95 パーセンタイルで 2 秒以内 |/| PC-001 | 全体 | 速い |/')
+expect_rc "PT-14 数値でない応答時間の基準は 1 で終わる" 1 $?
+expect "PT-15 数値でない応答時間の基準を出す" has "合格基準「PC-001」の応答時間「速い」に数値と時間の単位" "$out"
+
+cp "$PTSAMPLE" "$work/pt-placeholder.md"
+printf '
+想定利用者数は <同時利用者数> に設定する。TODO
+' >> "$work/pt-placeholder.md"
+out=$(python3 "$PTCHECK" "$work/pt-placeholder.md" 2>&1)
+expect_rc "PT-16 置き換え印と TODO が残ると 1 で終わる" 1 $?
+expect "PT-17 置き換え印を出す" has "未記入の印「<同時利用者数>」が残っています" "$out"
+expect "PT-18 TODO を出す" has "未記入の印「TODO」が残っています" "$out"
+
+out=$(python3 "$PTCHECK" "$PTTEMPLATE" 2>&1)
+expect_rc "PT-19 テンプレートは未記入のため 1 で終わる" 1 $?
+expect "PT-20 テンプレートに必須の8章がそろっている" not "必須の章" "$out"
+expect "PT-21 テンプレートの置き換え印を出す" has "未記入の印「<計画名>」が残っています" "$out"
+expect "PT-22 テンプレートの説明文の消し忘れを出す" has "テンプレートの書き方の説明 (行頭が「>」の引用) が残っています" "$out"
+
+python3 "$PTCHECK" "$work/no-such-performance-test-plan.md" > /dev/null 2>&1
+expect_rc "PT-23 計画書がなければ 2 で終わる" 2 $?
+
+# pt_case <番号> <説明> <sed の式> <終了コード> <出力に含む文字列>: 終了コードと出力をまとめて確かめる
+pt_case() {
+  local out rc
+  out=$(pt_variant "case-$1" "$3")
+  rc=$?
+  expect_rc "PT-$1 $2の終了コードは $4" "$4" "$rc"
+  expect "PT-$1 $2の出力" has "$5" "$out"
+}
+PT_SPLIT='/^| SC-003 /i\
+\
+更新系のシナリオ。\
+\
+| シナリオID | 操作 | 比率 | 前提データ | 測定対象 |\
+|---|---|---|---|---|'
+pt_case 24 "分けた表" "$PT_SPLIT" 0 "NG: 0件"
+pt_case 25 "分けた2つ目の表の空欄" "$PT_SPLIT"$'\n''/^| SC-004 /s/|[^|]*|$/|  |/' 1 "試験シナリオの表の2行目で「測定対象」が空です"
+pt_case 26 "分けた2つ目の表の ID の重複" "$PT_SPLIT"$'\n''s/^| SC-004 /| SC-001 /' 1 "シナリオID「SC-001」が重複しています"
+pt_case 27 "未定の試験責任者" 's/^| 試験責任者 |.*/| 試験責任者 | 未定（後日決定） |/' 1 "「試験責任者」が未設定です"
+pt_case 28 "記号だけの担当" 's/| 基盤担当 |/| - |/' 1 "「担当」が未設定です"
+pt_case 29 "未定の合格判定" 's/^合格判定: .*/合格判定: **未定**/' 1 "「合格判定」が未設定です"
+pt_case 30 "あいまいな中断の条件" 's/^中断: .*/中断: 何か問題があれば止める。/' 1 "「中断」に止める条件の数値と単位"
+pt_case 31 "合格判定の欠落" '/^合格判定: /d' 1 "「合格判定:」の行がありません"
+pt_case 32 "シナリオの参照切れ" 's/SC-001 から SC-004 が/SC-001 から SC-009 が/' 1 "試験シナリオの表に存在しない ID「SC-009」"
+pt_case 33 "観測の参照切れ" 's/OB-001 から OB-005 の画面/OB-001 から OB-009 の画面/' 1 "ボトルネック観測方法の表に存在しない ID「OB-009」"
+pt_case 34 "合格基準の参照切れ" 's/^合格判定: .*/合格判定: PC-001 から PC-009 をすべて満たすこと。/' 1 "合格基準の表に存在しない ID「PC-009」"
+pt_case 35 "英字の単位の合格基準" 's#^| PC-001 .*#| PC-001 | 全体 | p95 < 0.5s | 500 msg/s 以上 | 0% | 中央 50 min |#' 0 "NG: 0件"
+pt_case 36 "全角と毎秒の合格基準" 's#^| PC-001 .*#| PC-001 | 全体 | 95%ile 1.5 sec 以下 | 毎秒 22 件以上 | 0 件 | 中央 50 分 |#' 0 "NG: 0件"
+pt_case 37 "仮想利用者の単位" 's/^| 想定同時利用者数 | 600 人 /| 想定同時利用者数 | 600 VUs /' 0 "NG: 0件"
+pt_case 38 "インスタンスの種類と台数" 's/^| 負荷発生装置 | [^|]*/| 負荷発生装置 | c6i.xlarge × 3 /' 0 "NG: 0件"
+pt_case 39 "開放型" 's#^| 負荷モデルの種類 | [^|]*#| 負荷モデルの種類 | 開放型 #;s#^| 想定同時利用者数 | 600 人 #| 想定同時利用者数 | なし (到着率 50 リクエスト/秒で制御) #;s#^| 1人あたりの操作間隔 | [^|]*#| 1人あたりの操作間隔 | なし (到着率で制御) #' 0 "NG: 0件"
+pt_case 40 "リスクなし" '/^## リスクと未確認事項$/,$ { s/^| Q-001 .*/なし/; /^|/d; }' 0 "NG: 0件"
+pt_case 41 "逆向きの応答時間" 's/^| PC-001 | 全体 | 95 パーセンタイルで 2 秒以内 /| PC-001 | 全体 | 95 パーセンタイルで 2 秒以上 /' 1 "合格の向きが逆です"
+pt_case 42 "逆向きのスループット" 's#| 50 リクエスト/秒以上 |#| 50 リクエスト/秒以下 |#' 1 "合格の向きが逆です"
+pt_case 43 "100% を超えるエラー率" '/^| PC-001 /s/0.1% 未満/150% 未満/' 1 "0% から 100% の範囲"
+pt_case 44 "0 人の同時利用者数" 's/^| 想定同時利用者数 | 600 人 /| 想定同時利用者数 | 0 人 /' 1 "が 0 です"
+pt_case 45 "定常負荷時間より長い測定区間" '/^| PC-001 /s/中央 50 分/90 分/' 1 "定常負荷時間より長くなっています"
+pt_case 46 "実施予定日より後の最終更新日" 's/^| 最終更新日 | .*/| 最終更新日 | 2026-07-19 |/' 1 "実施予定日「2026-07-18」より後です"
 
 echo
 echo "PASS ${pass} / FAIL ${fail}"
