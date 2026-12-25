@@ -22,6 +22,7 @@ ROOT = TESTS.parent.parent.parent
 PLUGIN_README = TESTS.parent / "README.md"
 SKILL = TESTS.parent / "skills" / "nfr-writer"
 CHECK = SKILL / "scripts" / "nfr-check.py"
+RUNBOOK_CHECK = TESTS.parent / "skills" / "runbook-writer" / "scripts" / "runbook-check.py"
 SAMPLE = SKILL / "samples" / "nfr-sample.md"
 TEMPLATE = SKILL / "templates" / "nfr.md"
 QUESTIONS = SKILL / "references" / "hearing-questions.md"
@@ -32,8 +33,8 @@ PRF1_TARGET = "| 95 パーセンタイルで 2 秒以内 |"
 PRF1_AGREED = "現行の実績は 4 秒 | 合意済み (2026-03-02) |"
 
 
-def load_module():
-    spec = importlib.util.spec_from_file_location("nfr_check", CHECK)
+def load_module(path=CHECK):
+    spec = importlib.util.spec_from_file_location(path.stem.replace("-", "_"), path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -213,6 +214,59 @@ def test_inconsistent_questions_fail(tmp_path, text, expected):
 def test_allowed_variations(tmp_path, old, new):
     code, problems, output = run_text(tmp_path, sample_with(old, new))
     assert (code, problems) == (0, []), output
+
+
+# ---- 単位と未記入の印 ----
+
+
+@pytest.mark.parametrize("measure", [
+    "100 リクエスト/秒", "3 トランザクション", "50 req/s", "200 クエリ", "500 セッション", "4 vCPU", "8 コア", "2 CPU",
+    "512 KiB", "256 MiB", "16 GiB", "2 TiB", "1 PB", "10 Tbps", "300 TPS", "3,000 IOPS", "3,600 万件",
+])
+def test_quantity_units_count_as_measure(tmp_path, measure):
+    """実務で使う単位の付いた数値があれば、同じ欄の曖昧な語を違反にしない。"""
+    assert load_module().has_measure(measure)
+    code, problems, output = run_text(tmp_path, sample_with(PRF1_TARGET, f"| 高速に処理し、{measure} を満たす |"))
+    assert (code, problems) == (0, []), output
+
+
+@pytest.mark.parametrize("text", [
+    "リクエストを処理する", "トランザクションを処理する", "GiB 単位", "vCPU を増やす", "NFR-PRF-001 のリクエスト", "1 つのサーバー",
+])
+def test_words_without_quantity_are_not_measures(text):
+    assert not load_module().has_measure(text)
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("<namespace> の <hostname>", ["<namespace>", "<hostname>"]),
+    ("<SERVICE_NAME> と <service-name>", ["<SERVICE_NAME>", "<service-name>"]),
+    ("＜目標値＞ と <target>", ["＜目標値＞", "<target>"]),
+    ("<目標値> と TODO と {{target}}", ["<目標値>", "TODO", "{{target}}"]),
+])
+def test_unfilled_marks_are_reported(tmp_path, text, expected):
+    code, problems, output = run_text(tmp_path, sample_with(PRF1_TARGET, f"| {text} |"))
+    assert code == 1, output
+    assert [p.split("行目: ", 1)[1] for p in problems] == [f"未記入の印「{mark}」が残っています" for mark in expected], output
+
+
+@pytest.mark.parametrize("text", [
+    '<span title="注意">注意</span>', '<img src="system.png" alt="構成図">', "<https://example.com/手順>",
+    "<kbd>Ctrl</kbd>", "<BR>", "List<String>", "API <-> DB", "cat <<EOF > /etc/order/app.conf", "<100 件 で … >2 秒",
+])
+def test_html_urls_and_operators_are_not_unfilled_marks(tmp_path, text):
+    code, problems, output = run_text(tmp_path, sample_with("時刻は日本時間 (JST) で書く。", text))
+    assert (code, problems) == (0, []), output
+
+
+def test_placeholder_rule_matches_runbook_check():
+    """Skill ごとに複製している未記入の印の判定が、runbook-check.py とずれていない。"""
+    assert load_module().PLACEHOLDER.pattern == load_module(RUNBOOK_CHECK).PLACEHOLDER.pattern
+
+
+def test_every_template_mark_is_detected():
+    pattern = load_module().PLACEHOLDER
+    text = TEMPLATE.read_text(encoding="utf-8")
+    assert [m for m in re.findall(r"<[^<>\n]+>", text) if not pattern.fullmatch(m)] == []
 
 
 def category_as_not_applicable(reason):

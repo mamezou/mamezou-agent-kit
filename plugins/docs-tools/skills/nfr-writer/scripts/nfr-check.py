@@ -65,14 +65,27 @@ BLANK = re.compile(
     r"|別途(?:協議|検討|定める|調整)(?:する)?"
 )
 
-JAPANESE = "\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff々"
+# 未記入の印。runbook-check.py と同じ判定にそろえる。Skill は単独でコピーして使うため、共通化しない
+JAPANESE = "\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff々〆"
+HTML_TAGS = (
+    "a|abbr|b|blockquote|br|caption|cite|code|dd|del|details|div|dl|dt|em|figcaption|figure"
+    "|h[1-6]|hr|i|img|ins|kbd|li|mark|ol|p|picture|pre|q|s|samp|section|small|span|strong"
+    "|sub|summary|sup|table|tbody|td|th|thead|tr|u|ul|var|wbr"
+)
+NUMBER_WITH_UNIT = r"[0-9]+(?:\.[0-9]+)?[ \t]?(?:%|％|秒|分|時間|件|ms|ミリ秒|台|回|日)"
+NOT_IN_PLACEHOLDER = r"<>\n=/$&\"'`|\\"
+
 PLACEHOLDER = re.compile(
     r"(?<![A-Za-z])(?:TODO|TBD|FIXME|XXX)(?![A-Za-z])"
     r"|未記入|要記入|○○|〇〇|●●|××"
     r"|\{\{[^{}]*\}\}"
-    r"|<[a-z][a-z0-9]*(?:[_-][a-z0-9]+)+>"
-    # <目標値> のような日本語を含む印。「<1% で」「< 5 秒」などの不等号とコメントは除く
-    rf"|<(?![0-9\s=!/-])(?=[^<>\n|]*[{JAPANESE}])[^<>\n|]{{1,60}}(?<!\s)>"
+    # <service-name>、<SERVICE_NAME> のような英字の印。ヒアドキュメント、型の引数、HTML 要素は除く
+    rf"|(?<![A-Za-z0-9<])<(?!(?i:{HTML_TAGS})>)"
+    r"(?:[a-z][a-z0-9]*(?:[_-][a-z0-9]+)*|[A-Za-z][A-Za-z0-9]*(?:[_-][A-Za-z0-9]+)+)>"
+    # <サービス名> のような日本語を含む印。不等号の組と矢印は除く
+    rf"|(?<!<)<(?!{NUMBER_WITH_UNIT})(?=[^{NOT_IN_PLACEHOLDER}]*[{JAPANESE}])"
+    rf"[^\s!\-{NOT_IN_PLACEHOLDER}][^{NOT_IN_PLACEHOLDER}]{{0,58}}(?<![\s\-])>"
+    r"|＜[^\s＜＞、。,]{1,30}＞"
 )
 
 VAGUE = re.compile(
@@ -90,9 +103,10 @@ VAGUE = re.compile(
 # 目標を示す数値。単位か、以上・以内などの境界を伴うものだけを数える
 CALENDAR_DATE = re.compile(r"[0-9]{4}[-/][0-9]{1,2}[-/][0-9]{1,2}|[0-9]{4}年(?:[0-9]{1,2}月)?(?:[0-9]{1,2}日)?")
 MEASURE = re.compile(
-    r"[0-9０-９][0-9０-９,.]*[ \t]*"
+    r"[0-9０-９][0-9０-９,.]*[ \t]*(?:[千万億兆][ \t]*)?"
     r"(?:%|％|ミリ秒|ms|秒|分|時間|営業日|日|週|[かヶカケ]月|年|件|回|人|名|台|円|版|世代|倍|拠点"
-    r"|[KMGT]B|[KMG]bps|km|rps|tps|以上|以下|以内|未満)"
+    r"|リクエスト|req|トランザクション|クエリ|セッション|コア|v?CPU"
+    r"|[KMGTP]i?B|[KMGT]bps|km|rps|tps|qps|RPS|TPS|QPS|IOPS|以上|以下|以内|未満)"
     r"|[0-9]{1,2}:[0-9]{2}"
 )
 INLINE_CODE = re.compile(r"`[^`]*`")
