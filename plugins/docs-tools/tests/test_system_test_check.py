@@ -594,6 +594,38 @@ def test_quantified_criteria_pass(tmp_path, value):
     assert check(tmp_path, with_cell("| CR-005 |", 2, value)) == []
 
 
+@pytest.mark.parametrize("value", [
+    "合格率が -5% 以上", "合格率が －5% 以上", "合格率が −5% 以上", "合格率がー5% 以上", "合格率が ー5% 以上", "合格率-5% 以上", "合格率が - 5% 以上", "-5% 以上",
+    "合格率がマイナス 5% 以上", "失敗率が -5% 以下", "未解決障害が -1 件以下", "未解決障害が −1 件以下", "未解決障害がー1 件以下", "重大度1 の未解決障害 -1 件以下",
+    "未解決障害が 0 件、残件が -1 件以下", "-1,000 件のデータの確認が終わっている",
+])
+def test_negative_numbers_in_criteria_fail(tmp_path, value):
+    messages = check(tmp_path, with_cell("| CR-005 |", 2, value))
+    assert len(messages) == 1 and "が負の数です" in messages[0], messages
+
+
+@pytest.mark.parametrize("value", [
+    "準備完了率が 100% を超える", "準備完了率が 100% 超", "準備完了率が 100% より大きい", "準備完了率が１００％を超える", "準備完了率が 100% を上回る",
+    "準備完了率が 100% を越える", "準備完了率 > 100%", "準備完了率が 100.0% 超",
+])
+def test_rate_over_100_percent_fails(tmp_path, value):
+    messages = check(tmp_path, with_cell("| CR-005 |", 2, value))
+    assert len(messages) == 1 and "100% を超える値を求めていて満たせません" in messages[0], messages
+
+
+@pytest.mark.parametrize("value", [
+    "準備完了率が 100% 以上", "準備完了率が 100%", "準備完了率 >= 100%", "準備完了率 ≧ 100%", "合格率が 95% を超える", "合格率が 99.9% 超", "合格率が 95% より大きい",
+    "合格率 > 95%", "サーバー2 台の準備が終わっている", "未解決エラー0 件", "未解決障害が 1-3 件以下", "1 画面-3 画面の確認が終わっている", "合格率 - 95% 以上",
+])
+def test_rate_limits_and_hyphens_pass(tmp_path, value):
+    assert check(tmp_path, with_cell("| CR-005 |", 2, value)) == []
+
+
+def test_negative_test_case_count_is_not_read_as_positive():
+    assert MODULE.test_case_count("-180 件のテストケース") is None
+    assert MODULE.test_case_count("180 件のテストケース") == 180
+
+
 @pytest.mark.parametrize("old, new", [
     ("計画したテストケース 180 件の実行結果", "正常系テストケース 100 件、異常系テストケース 80 件の実行結果"),
     ("計画したテストケース 180 件の実行結果", "テストケース 180 件 (正常系 100 件、異常系 80 件) の実行結果"),
@@ -634,6 +666,34 @@ def test_loose_incident_deadlines_fail(tmp_path, value):
     "１５ 分以内", "当日中", "翌営業日中に連絡", "2 週間以内", "検出後 30 分以内", "15 分以内に連絡し、1 時間後に再報告", "0.5 時間以内", "翌営業日 10 時まで",
 ])
 def test_incident_deadline_notations_pass(tmp_path, value):
+    for column in (2, 3):
+        assert check(tmp_path, with_cell("| 1 | 業務が停止", column, value)) == []
+
+
+@pytest.mark.parametrize("value", [
+    "-1 時間以内に修正", "－1 時間以内に修正", "−1 時間以内に修正", "ー1 時間以内に修正", "検出からー1 時間以内に修正", "検出から -1 時間以内", "当日中、-1 時間以内",
+])
+def test_negative_incident_deadlines_fail(tmp_path, value):
+    for column in (2, 3):
+        messages = check(tmp_path, with_cell("| 1 | 業務が停止", column, value))
+        assert len(messages) == 1 and "の時間が負の数です" in messages[0], messages
+
+
+@pytest.mark.parametrize("value", [
+    "24 時間超で修正に着手", "24 時間以上", "24 時間を超えて", "24 時間を超えて修正", "24 時間を越えて修正", "２４時間超", "24 時間より後", "24 時間経過後", "24 時間",
+    "翌営業日以降に修正", "当日 24 時間超で着手", "最大 24 時間超", "翌営業日から着手",
+])
+def test_incident_deadlines_without_upper_limit_fail(tmp_path, value):
+    for column in (2, 3):
+        messages = check(tmp_path, with_cell("| 1 | 業務が停止", column, value))
+        assert len(messages) == 1 and "いつまでに行うか分かりません" in messages[0], messages
+
+
+@pytest.mark.parametrize("value", [
+    "24 時間以下", "24 時間まで", "24 時間までに修正", "24 時間を超えない", "1-2 時間以内", "1 時間-2 時間以内", "1 時間 30 分以内", "1 時間半以内", "最大 24 時間",
+    "2 日後の 17:00 まで", "3 営業日後まで", "当日中に連絡", "翌営業日中", "24 時間以内に着手し、24 時間を超える場合は責任者へ報告",
+])
+def test_incident_deadline_upper_limits_pass(tmp_path, value):
     for column in (2, 3):
         assert check(tmp_path, with_cell("| 1 | 業務が停止", column, value)) == []
 

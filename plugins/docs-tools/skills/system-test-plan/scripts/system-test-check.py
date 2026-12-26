@@ -20,14 +20,15 @@ Markdown の計画書を読み、次の違反を [NG] の行で出す。標準�
 - 計画名、対象システム、テスト責任者、管理者、担当、判定者や、根拠・対応などの必須の欄が
   「未定」「後日決定」「協議中」「該当なし」「-」などである
 - 入退場基準で入場か退場のどちらかがない。基準に数値と単位または件数がない。
-  合格率や完了率が 0% 超から 100% の「以上」でない。未解決障害数が 0 件か「以下」でない。
+  負の数がある。合格率や完了率が 0% 超から 100% の「以上」でない、または「100% を超える」のように満たせない。未解決障害数が 0 件か「以下」でない。
   計画したテストケースの総数が、テスト種別表の件数の合計や、測定方法に書いた内訳と合わない、
   または各種別で総数へ含めるか分からない
 - スケジュール、環境、テストデータ、リスクの日付が YYYY-MM-DD の実在する日付でない。
   依存関係に工程名や ENV/DAT の ID を書いたとき、前工程の終了前に後工程が始まる、
   または環境・データの準備日より前に使う工程が始まる。表に無い工程名を書いている。
   退場判定がテストの工程の終了前に始まる
-- 障害管理に必須の見出し語がない。初動連絡と対応期限に時間や営業日の数値がない、0 分以内や 24 時間以降である
+- 障害管理に必須の見出し語がない。初動連絡と対応期限に時間や営業日の数値がない、
+  負の数、0 分以内である、「以内」「以下」「まで」のような上限でない (24 時間以上、24 時間超など)
 - TODO、TBD、○○、<計画名>、<service-name> などの未記入の印が残っている。
   ヒアドキュメントとリダイレクト (<<EOF、<input.sql)、比較式 ($3<5、<=、<100 件)、
   型の引数 (List<String>)、主な HTML 要素 (<kbd>、<BR>、</details>) は印とみなさない
@@ -200,6 +201,13 @@ QUANTITY = re.compile(
     rf"{NUMBER_START}(?P<n>{NUMBER})[ \t]*(?:(?P<percent>%|パーセント)|(?P<defect>{DEFECT_UNIT})|(?P<people>{PEOPLE_UNIT})"
     rf"|(?P<time>{TIME_UNIT})|(?P<other>{OTHER_UNIT}))|(?P<zero>ゼロ|(?<![0-9A-Za-z_.,/-])0(?![0-9.,A-Za-z_/-]))(?:[ \t]*件)?"
 )
+# 負の数の符号。「10-20 件」「15 分-30 分」の範囲、「API-1」の番号、「サーバー2 台」の長音は符号とみなさない。
+# 符号と数字の間が空いているときは、欄や句の先頭か助詞の後ろだけを符号とみなす (「合格率 - 95% 以上」は区切り)
+NEGATIVE_SIGN = re.compile(
+    rf"(?:(?<![A-Za-z0-9_])(?<!%)(?:[-‐‑–−]|(?<![\u30a1-\u30fa\u30fc])ー)|マイナス[ \t]*|[▲△][ \t]*"
+    rf"|(?:^|[はがをもで、。:(])[ \t]*[-‐‑–−ー—―][ \t]*)$")
+RANGE_BEFORE_SIGN = re.compile(
+    rf"[0-9][ \t]*(?:%|パーセント|{DEFECT_UNIT}|{PEOPLE_UNIT}|{TIME_UNIT}|{OTHER_UNIT})[-‐‑–−ー]$")
 # 数量と間違えやすい数字。重大度1・2、重大度 1 から 3
 SEVERITY = re.compile(r"(?:重大度|重要度|優先度|ランク|レベル)[ \t]*[0-9A-Z](?:[ \t]*(?:[・/、,~〜-]|から|と|か|または|および)[ \t]*[0-9A-Z](?![0-9A-Za-z]|[ \t]*(?:件|個|%)))*")
 DEFECT = re.compile(r"障害|不具合|欠陥|バグ|未解決|残件|残課題|未修正|未対応|エラー")
@@ -211,11 +219,14 @@ SUBJECTIVE = re.compile(
     r"(?:問題|支障|異常|懸念)(?:が|は|も)?[ \t]*(?:ない|なし|無い|無し|ありません)|十分|適切|良好|妥当|おおむね|概ね|ほぼ|だいたい")
 NEGATED = r"(?:ない|ず|なければ|ません)"
 UPPER_AFTER = (
-    rf"以下|以内|未満|まで(?!に)|(?:を[ \t]*)?(?:超え{NEGATED}|上回ら{NEGATED})|(?:を[ \t]*)?下回(?!ら)|より(?:も)?(?:少な|小さ|低)"
+    rf"以下|以内|未満|まで(?!に)|(?:を[ \t]*)?(?:[超越]え{NEGATED}|上回ら{NEGATED})|(?:を[ \t]*)?下回(?!ら)|より(?:も)?(?:少な|小さ|低)"
 )
 LOWER_AFTER = (
-    rf"以上|以降|(?:を[ \t]*)?(?:超(?!え{NEGATED})|上回(?!ら))|(?:を[ \t]*)?下回ら{NEGATED}|より(?:も)?(?:多|大き|高)"
+    rf"以上|以降|(?:を[ \t]*)?(?:超(?!え{NEGATED})|越え(?!{NEGATED})|上回(?!ら))|(?:を[ \t]*)?下回ら{NEGATED}|より(?:も)?(?:多|大き|高|上)"
 )
+# 「以上」と違い、その値を含まない向き。「100% を超える」は満たせない
+EXCEEDS_AFTER = re.compile(rf"[ \t(]*(?:(?:を[ \t]*)?(?:超(?!え{NEGATED})|越え(?!{NEGATED})|上回(?!ら))|より(?:も)?(?:多|大き|高|上))")
+EXCEEDS_BEFORE = re.compile(r"(?<![-=])>[ \t]*$")
 DIRECTION_AFTER = re.compile(rf"[ \t(]*(?:(?P<upper>{UPPER_AFTER})|(?P<lower>{LOWER_AFTER}))")
 DIRECTION_BEFORE = re.compile(
     r"(?:(?P<upper><=?|[≤≦⩽]|上限|最大|多くとも)|(?P<lower>(?<![-=])>=?|[≥≧⩾]|下限|最低|少なくとも))(?:[ \t]|でも|は|を|:|約)*$")
@@ -224,8 +235,17 @@ REJECTED = re.compile(r"[ \t]*(?:なら|であれば|の?(?:場合|とき|時)|�
 
 # 障害管理の期限。「当日中」「翌営業日中」は、数値が無くても期限が決まる
 DURATION = re.compile(rf"{NUMBER_START}({NUMBER})[ \t]*{TIME_UNIT}")
-NAMED_DEADLINE = re.compile(r"(?:当日|同日|即日|翌日|翌営業日|次の?営業日|翌週|当週|週内|月内|当月|翌月)[^、。]{0,12}?(?:中|まで|以内|に)|即日|当日|翌営業日")
-LATE = re.compile(r"[ \t]*(?:以降|以上|を?超え(?!ない|ず)|を?過ぎ|より後|経過|後(?!まで|以内))")
+DAY_NAME = r"(?:当日|同日|即日|翌日|翌営業日|次の?営業日|翌週|当週|週内|月内|当月|翌月)"
+# 「翌営業日以降」「当日から」「当日 24 時間超」のような、始まりや超過を示す語。期限にならない
+NOT_LIMIT = r"以降|以後|以上|から|[超越](?!え(?:ない|ず))|過ぎ|より後|経過後"
+NAMED_DEADLINE = re.compile(
+    rf"{DAY_NAME}(?:(?!{NOT_LIMIT})[^、。]){{0,12}}?(?:中|まで|以内|に)|(?:即日|当日|翌営業日)(?![^、。(]{{0,12}}(?:{NOT_LIMIT}))")
+# 期限の上限の言い方。数値の後ろにこれが無い「24 時間超」「24 時間以上」「2 日後」は、期限とみなさない
+LIMIT_AFTER = re.compile(
+    r"[ \t]*(?:半|程度|ほど)?[ \t]*(?:\([^()]*\))?[ \t]*"
+    r"(?:以内|以下|未満|中(?!断|止)|の?うちに|を?[超越]え(?:ない|ず)|[をが]?(?:上限|期限|限度)"
+    r"|(?:後|目)?(?:の)?[ \t]*(?:[0-9]{1,2}(?::[0-9]{2}|[ \t]*時(?:[ \t]*[0-9]{1,2}[ \t]*分)?)|正午|午前中?|始業|終業|朝|夕方)?(?:時刻?)?[ \t]*まで)")
+LIMIT_BEFORE = re.compile(r"(?:<=?|[≤≦⩽]|上限|最大|最長|遅くとも|長くとも)(?:[ \t]|でも|は|を|:|約)*$")
 
 # テストケースの件数。「テストケース 180 件」「180 件のテストケース」「テストケース総数は 240 件」
 CASE_UNIT = r"(?:件|個|本|ケース)"
@@ -334,6 +354,19 @@ def ids_in(text):
     return ids
 
 
+def is_negative(text, start):
+    """start から始まる数値の直前に、負の符号があるか。"""
+    before = text[:start]
+    return NEGATIVE_SIGN.search(before) is not None and not RANGE_BEFORE_SIGN.search(before)
+
+
+def within_limit(text, start, end):
+    """start から end までの期間が、「24 時間以内」のような期限の上限か。"""
+    if LIMIT_AFTER.match(text, end):
+        return True
+    return LIMIT_BEFORE.search(text[:start]) is not None and not re.match(rf"[ \t]*[をは]?[ \t]*(?:{NOT_LIMIT}|後)", text[end:])
+
+
 def direction(text, start, end):
     """数量の合格の向きを "upper"、"lower"、None で返す。"""
     m = DIRECTION_AFTER.match(text, end)
@@ -356,6 +389,9 @@ def criterion_problem(value):
     found = []
     previous, defects = 0, False
     for m in QUANTITY.finditer(text):
+        if is_negative(text, m.start()):
+            sign = NEGATIVE_SIGN.search(text[:m.start()]).group(0).lstrip("はがをもで、。:( \t")
+            return f"の「{sign}{value[m.start():m.end()]}」が負の数です。割合は 0% より大きく 100% 以下、件数や時間は 0 以上の値で書く"
         before = text[previous:m.start()]
         if DEFECT.search(before):
             defects = True
@@ -377,6 +413,8 @@ def criterion_problem(value):
             rates = list(re.finditer(BAD_RATE, clause))
             if number > 100:
                 return f"の「{shown}」が 100% を超えています。0% より大きく 100% 以下の値で書く"
+            if number == 100 and (EXCEEDS_AFTER.match(text, m.end()) or (not after and EXCEEDS_BEFORE.search(text[:m.start()]))):
+                return f"の「{shown}」は、100% を超える値を求めていて満たせません。「100%」か「100% 以上」、または 100% より小さい値で書く"
             if rates:
                 if way == "lower" or (way is None and number > 0):
                     return f"の「{shown}」の向きが逆か、ありません。失敗や未完了の割合は「以下」で書く"
@@ -410,6 +448,8 @@ def test_case_count(text):
     counts = []
     outside = without_notes(text)
     for m in TEST_CASES.finditer(outside):
+        if m.group("before") and is_negative(outside, m.start("before")):
+            continue
         label = CASE_LABEL_FILLER.sub("", m.group("label") or m.group("label2") or "")
         if "うち" in outside[max(0, m.start() - 4):m.start()] or "うち" in label:
             continue
@@ -975,12 +1015,14 @@ class SystemTestPlan:
                 if not value or PLACEHOLDER.search(value):
                     continue
                 where = f"障害管理の重大度「{severity}」の「{column}」「{value}」"
-                found = [(Decimal(m.group(1).replace(",", "")), LATE.match(value, m.end())) for m in DURATION.finditer(value)]
-                if any(amount == 0 for amount, _ in found):
+                found = [(Decimal(m.group(1).replace(",", "")), within_limit(value, m.start(), m.end())) for m in DURATION.finditer(value)]
+                if any(is_negative(value, m.start()) for m in DURATION.finditer(value)):
+                    self.ng(i, f"{where}の時間が負の数です。守れる長さの期限を書く")
+                elif any(amount == 0 for amount, _ in found):
                     self.ng(i, f"{where}の時間が 0 です。守れる長さの期限を書く")
-                elif any(not late for _, late in found) or NAMED_DEADLINE.search(value):
+                elif any(limited for _, limited in found) or NAMED_DEADLINE.search(value):
                     continue
-                elif found:
+                elif found or re.search(DAY_NAME, value):
                     self.ng(i, f"{where}では、いつまでに行うか分かりません。「24 時間以内」のように上限で書く")
                 else:
                     self.ng(i, f"{where}に時間または営業日の数値がありません")
