@@ -1,6 +1,6 @@
 # docs-tools
 
-日本語で文書を作る作業を分担するためのエージェント 2 本と Skill 19 本。
+日本語で文書を作る作業を分担するためのエージェント 2 本と Skill 20 本。
 調査とレビューを読み取り専用のサブエージェントへ渡し、本体は判断と統合に専念する。送付文面は
 実例と型を使って作り、送る前に機械検査・情報保護の確認・依頼との照合を行う。長文の正式資料や
 公開前記事では、必要に応じて `docs-tools:doc-review` に1回だけ通し読みや原資料照合を頼む。
@@ -43,6 +43,7 @@ cp -r mamezou-agent-kit/plugins/docs-tools/skills/cutover-plan .github/skills/
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/observability-design .github/skills/
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/performance-test-plan .github/skills/
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/api-design-writer .github/skills/
+cp -r mamezou-agent-kit/plugins/docs-tools/skills/database-design-writer .github/skills/
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/system-test-plan .github/skills/
 ```
 
@@ -128,6 +129,11 @@ Claude Code の会話の記録 (`~/.claude/projects/` 配下の JSONL) と `lib/
 | `skills/api-design-writer/samples/equipment-booking-sample.md` | 架空の備品予約サービスを題材にした完成サンプル。備品と予約の8つの操作、14 個のエラーコード、2つのロール、カーソル方式のページング、冪等キーと版の照合による再送の扱いを具体例で示す |
 | `skills/api-design-writer/scripts/api-design-check.py` | 設計書の機械検査。`api-design-check.py <設計書>` で単体でも実行できる。必須の9章と表の欠落、一覧と詳細定義の対応漏れと食い違い、一覧に無い操作ID の参照、パスの変数とパスパラメーターの食い違い、未定義のエラーコードの参照と HTTP ステータスの食い違い、エラーの本文の形の欠落、認可の欄の未記入と未定義のロール、ページングの方式と操作の項目の食い違い、更新系の操作の冪等性の方針の欠落、「未定」や「-」の値、未記入の印、テンプレートの説明文の消し忘れを行番号付きで出す。分けた表はつないで見る。違反がなければ 0、違反があれば 1、読めないファイルなら 2 で終わる |
 | `tests/test_api_design_check.py` | `api-design-check.py` の回帰テスト。完成サンプルの合格、1か所ずつ壊した文書の違反の行番号と文言、分けた表と「未定」の書き方の見逃しと誤検出、テンプレート・README・マニフェストの記載を確かめる。実行方法は `test_postmortem_check.py` と同じ |
+| `skills/database-design-writer/SKILL.md` | 要件メモや既存 DDL から ER図付きデータベース設計書を作る手順。`sdd` の `data-design-writer` との使い分け、入力の聞き取り項目、作成手順、制約・インデックス・マイグレーションの書き方、検査手順、完了条件、Claude Code / Codex / Antigravity / Copilot ごとの置き場と呼び方 |
+| `skills/database-design-writer/templates/database-design.md` | 設計書の記入用テンプレート。必須の9章 (設計方針、テーブル一覧、ER図、テーブル定義、制約・整合性設計、インデックス設計、保持期間・個人情報、マイグレーション設計、未確認事項) と、章ごとの書き方の説明 |
+| `skills/database-design-writer/samples/training-booking-sample.md` | 架空の社内研修申込サービスを題材にした完成サンプル。利用者・講座・開催回・申込の ER図、主キー・外部キー・CHECK、複合一意インデックス、定員超過防止のトランザクション、7つの検索用途、旧申込移行から旧テーブル削除までの6段階のマイグレーションを具体例で示す |
+| `skills/database-design-writer/scripts/database-design-check.py` | 設計書の機械検査。`database-design-check.py <設計書>` で単体でも実行できる。必須の9章と表の欠落、テーブル一覧と ER図・詳細定義の対応漏れ、主キー欠落、外部キーとインデックス対象カラムの参照切れ、制約の実現方法と検証方法の欠落、インデックス設計とテーブル定義の索引名の食い違い、有効テーブルの保持方針の欠落、マイグレーションの見出し語・適用順・後方互換・切り戻し・検証方法の不備、破壊的変更のバックアップ・退避・復元の欠落、「未定」や「-」の値、未記入の印、テンプレートの説明文の消し忘れを行番号付きで出す。違反がなければ 0、違反があれば 1、読めないファイルなら 2 で終わる |
+| `tests/test_database_design_check.py` | `database-design-check.py` の回帰テスト。記入済みサンプルが合格し、必須の章や見出し語の欠落、ER図・外部キー・インデックスの参照切れ、制約と検索設計の不備、保持方針の欠落、マイグレーションの順序・後方互換・破壊的変更の扱い、未記入の印を入れた文書が不合格になることと、テンプレート・SKILL.md・README・マニフェストの記載を確かめる。実行方法は `test_postmortem_check.py` と同じ |
 | `skills/system-test-plan/SKILL.md` | システム開発案件の全体テスト計画書を作る手順。`performance-test-plan`・`nfr-writer`・`cutover-plan` との使い分け、入力にする資料、作成手順、必須の10章 (テスト範囲、対象外範囲、テスト種別、環境、テストデータ、体制、スケジュール、入退場基準、障害管理、リスク) の書き方、Claude Code / Codex / Antigravity / Copilot ごとの置き場と呼び方 |
 | `skills/system-test-plan/templates/system-test-plan.md` | 計画書のテンプレート。必須の10章、先頭の計画の前提の表、テスト範囲・対象外範囲・テスト種別・環境・テストデータ・体制・スケジュール・入退場基準・障害管理・リスクの表、障害管理の見出し語、章ごとの書き方の説明 |
 | `skills/system-test-plan/samples/order-system-sample.md` | 架空の部品商社の受発注システム刷新を題材にした記入済みサンプル。業務機能・外部連携・権限・運用を含むテスト範囲と種別、環境とデータの ID、役割別の体制、工程別の日程、数値で書いた入退場基準、重大度ごとの障害管理、期限付きのリスクを示す。性能・負荷試験の詳細は専用計画へ委ねる全体計画の見本 |
@@ -140,7 +146,7 @@ OpenAI のサービスへ送るため、利用者が明示して呼んだとき�
 `skills/doc-structure` の仕上げのレビューも、資料を外部のサービスへ送る。顧客の資料、未公開の設計の情報、秘密の値、
 個人の情報を含む資料は、外部の CLI に送ってよいと依頼者が決めているときだけ送る。CLI が無い環境では、レビューを行わずに進める。
 `skills/plan-visual-page` は、外部通信なしのスタンドアロン HTML を既定の出力とし、環境を問わず使える。共有用の PDF を書き出すときは Python の playwright と Chromium または Google Chrome が要る。claude.ai Artifact へ公開するときだけ `reference/adapters/claude-artifact.md` を使う。
-`skills/session-recall` と、`skills/draft-precheck` のコードの出どころの表示と、`skills/doc-structure` と `skills/adr-writer` の機械の検査と、`skills/write-postmortem` の報告書の検査と、`skills/runbook-writer` の Runbook の検査と、`skills/threat-model-writer` の報告書の検査と、`skills/nfr-writer` の定義書の検査と、`skills/cutover-plan` の計画書の検査と、`skills/observability-design` の設計書の検査と、`skills/performance-test-plan` の計画書の検査と、`skills/api-design-writer` の設計書の検査と、`skills/system-test-plan` の計画書の検査は、python3 (標準ライブラリだけ) を使う。
+`skills/session-recall` と、`skills/draft-precheck` のコードの出どころの表示と、`skills/doc-structure` と `skills/adr-writer` の機械の検査と、`skills/write-postmortem` の報告書の検査と、`skills/runbook-writer` の Runbook の検査と、`skills/threat-model-writer` の報告書の検査と、`skills/nfr-writer` の定義書の検査と、`skills/cutover-plan` の計画書の検査と、`skills/observability-design` の設計書の検査と、`skills/performance-test-plan` の計画書の検査と、`skills/api-design-writer` の設計書の検査と、`skills/database-design-writer` の設計書の検査と、`skills/system-test-plan` の計画書の検査は、python3 (標準ライブラリだけ) を使う。
 ほかの Skill とエージェントは追加のコマンドを必要としない。
 
 harness-ja プラグインは任意の併用先。併用すると、送付文面の禁止語と内部表現は hook が編集時にも
@@ -476,6 +482,60 @@ python3 plugins/docs-tools/skills/api-design-writer/scripts/api-design-check.py 
 
 `api-design-check.py` は、違反がなければ 0、違反があれば 1 で終わるため、CI や hook の合否に使える。
 リソースの分け方の良し悪し、要件にある操作の抜け、認可の条件が業務に合うか、レート制限と認証方式の中身は検出できない。検出できることとできないことの全部は、`skills/api-design-writer/SKILL.md` の「検査スクリプト」の節にある。
+
+## データベース設計書の作成と検査 (database-design-writer)
+
+`skills/database-design-writer` は、要件メモ、画面や API の一覧、既存 DDL から、設計方針、テーブル一覧、Mermaid の ER図、カラムと制約を含むテーブル定義、業務整合性、検索用途に基づくインデックス、保持期間と個人情報、後方互換と切り戻しを含むマイグレーションを1本の設計書にまとめる Skill。
+テンプレートを複製して必須の9章を埋め、同梱の検査スクリプトで違反が 0 件になるまで直す。
+記入済みサンプルは架空の社内研修申込サービスを題材にし、利用者・講座・開催回・申込の ER図、主キー・外部キー・CHECK、定員超過防止のトランザクション、検索用途ごとの索引、旧申込移行から旧テーブル削除までのマイグレーションを具体例で示す。
+機能要件 ID からデータ設計・タスク・テストまで横断検査するときは `sdd` プラグインの `data-design-writer` を使う。この Skill は要件管理の枠組みが無い案件でも使える独立した DB 設計書として、制約・インデックス・保持・マイグレーションの実務的な記述を重視する。
+手順は Claude Code、Codex、Antigravity、GitHub Copilot で同じで、置き場と呼び方だけが違う。
+
+| エージェント | 置き場 | 呼び方 |
+|---|---|---|
+| Claude Code | プラグインを導入する。手動なら `.claude/skills/database-design-writer/` | `/docs-tools:database-design-writer` (手動配置では `/database-design-writer`) |
+| OpenAI Codex | `.agents/skills/database-design-writer/` または `~/.agents/skills/database-design-writer/` | 依頼文で Skill の名前を挙げる |
+| Google Antigravity | `.agents/skills/database-design-writer/` または `~/.gemini/config/skills/database-design-writer/` | 依頼文で Skill の名前を挙げる |
+| GitHub Copilot | `.github/skills/database-design-writer/` または `~/.copilot/skills/database-design-writer/` | 依頼文で Skill の名前を挙げる |
+
+リポジトリの直下で次を実行すると、記入済みサンプルと不良例を検査できる。違反の行は `[NG]` で始まり、最後に件数が出る。
+
+```sh
+python3 plugins/docs-tools/skills/database-design-writer/scripts/database-design-check.py \
+  plugins/docs-tools/skills/database-design-writer/samples/training-booking-sample.md
+# 検査: plugins/docs-tools/skills/database-design-writer/samples/training-booking-sample.md
+# テーブル: 5件 (有効: 4件)、制約: 5件、検索: 7件、マイグレーション: 6件
+# NG: 0件
+
+python3 plugins/docs-tools/skills/database-design-writer/scripts/database-design-check.py \
+  plugins/docs-tools/tests/fixtures/database-design-bad.md
+# 検査: plugins/docs-tools/tests/fixtures/database-design-bad.md
+# [NG] 7行目: 先頭の前提の表の「設計責任者」が未設定です (「未定」)
+# [NG] 8行目: 最終更新日「2026年12月25日」が 2026-12-25 の形式 (YYYY-MM-DD) の実在する日付ではありません
+# [NG] 14行目: 章「設計方針」に「トランザクション方針:」の行がありません
+# [NG] 31行目: 有効なテーブル「TBL-003」(course_sessions) の保持期間と削除方針が章「保持期間・個人情報」にありません
+# [NG] 44行目: erDiagram に有効なテーブル一覧にないエンティティ「audit_logs」があります
+# [NG] 82行目: 詳細定義「TBL-001」の物理名「user_accounts」が、テーブル一覧の「users」(29行目) と違います
+# [NG] 106行目: TBL-001 のインデックス「idx_users_retired_at」の対象カラム「retirement_date」が詳細定義「TBL-001」のカラム定義にありません
+# [NG] 141行目: TBL-003 のカラム定義「course_id」の外部キー参照先テーブル「categories」がテーブル一覧にありません
+# [NG] 190行目: 制約・整合性設計「CST-001」の対象に、テーブル一覧に存在しないテーブルID「TBL-099」があります
+# [NG] 190行目: 制約・整合性設計「CST-001」の検証方法に、テスト、SQL、件数確認などの確認手段がありません
+# [NG] 190行目: テーブル一覧に存在しないテーブルID「TBL-099」を参照しています
+# [NG] 200行目: インデックス設計「QRY-001」の使用インデックス「idx_courses_status_category」がテーブル「TBL-002」のテーブル定義にありません
+# [NG] 205行目: インデックス設計「QRY-006」の想定頻度「必要なとき」に回数や件数の数値がありません
+# [NG] 217行目: 章「マイグレーション設計」に「切り戻し方針:」の行がありません
+# [NG] 221行目: 「適用戦略」に後方互換または Expand-Contract などの互換性方針がありません
+# [NG] 231行目: 適用順「1」が重複しています (最初は230行目)
+# [NG] 231行目: マイグレーション設計「MIG-002」の後方互換「たぶん大丈夫」は使えません。「あり (理由)」または「なし (停止または移行手順の理由)」の形で書く
+# [NG] 235行目: マイグレーション設計「MIG-006」は破壊的な変更ですが、切り戻しまたは検証方法にバックアップ・退避・復元の扱いがありません
+# [NG] 241行目: 未確認事項「Q-001」の期限「2027-02-30」が 2026-12-25 の形式 (YYYY-MM-DD) の実在する日付ではありません
+# [NG] 241行目: 未記入の印「TODO」が残っています
+# テーブル: 5件 (有効: 4件)、制約: 5件、検索: 7件、マイグレーション: 6件
+# NG: 20件
+```
+
+`database-design-check.py` は、違反がなければ 0、違反があれば 1 で終わるため、CI や hook の合否に使える。
+正規化の良し悪し、カラム型やインデックス順が実データとクエリ計画に合うか、マイグレーション時間やロック時間、保持期間の法的妥当性は検出できない。検出できることとできないことの全部は、`skills/database-design-writer/SKILL.md` の「検査スクリプト」の節にある。
 
 ## システムテスト計画書の作成と検査 (system-test-plan)
 

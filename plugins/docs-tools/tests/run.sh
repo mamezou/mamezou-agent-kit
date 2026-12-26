@@ -31,6 +31,9 @@
 # skills/system-test-plan/ の記入済みサンプルとテンプレート、tests/fixtures/system-test-bad.md、記入済みサンプルから
 # 必須の章・空欄・入退場基準の定量性・テストケース件数の整合・障害管理の数値・テスト期間と日程の両端・ID の参照を壊した文書と、
 # 未記入の印を足した文書を system-test-check.py に通す。細かい組み合わせは test_system_test_check.py で見る。
+# skills/database-design-writer/ の記入済みサンプルとテンプレート、tests/fixtures/database-design-bad.md、記入済みサンプルから
+# マイグレーションの見出し語・使用インデックス・保持方針を壊した文書を database-design-check.py に通す。
+# 細かい組み合わせは test_database_design_check.py で見る。
 # 末尾に PASS / FAIL 件数を出し、FAIL が 1 件でもあれば exit 1。
 #
 # 使い方: bash tests/run.sh   (リポジトリ内のどのディレクトリからでも実行できる)
@@ -1149,6 +1152,60 @@ st_case 35 "実務で使う表記" 's/重大度1・2 の未解決障害が 0 件
 
 python3 "$STCHECK" "$work/no-such-system-test-plan.md" > /dev/null 2>&1
 expect_rc "ST-26 計画書がなければ 2 で終わる" 2 $?
+
+
+# --- database-design-check.py ---
+# 記入済みサンプルが合格し、tests/fixtures/database-design-bad.md と、記入済みサンプルから
+# マイグレーションの見出し語・使用インデックス・保持方針を壊した文書が不合格 (終了コード 1) になることを確かめる
+DBCHECK="$ROOT/skills/database-design-writer/scripts/database-design-check.py"
+DBSAMPLE="$ROOT/skills/database-design-writer/samples/training-booking-sample.md"
+DBTEMPLATE="$ROOT/skills/database-design-writer/templates/database-design.md"
+DBBAD="$SCRIPT_DIR/fixtures/database-design-bad.md"
+for f in "$DBCHECK" "$DBSAMPLE" "$DBTEMPLATE" "$DBBAD"; do
+  if [[ ! -f "$f" ]]; then
+    echo "ファイルが見つかりません: $f" >&2
+    exit 1
+  fi
+done
+
+out=$(python3 "$DBCHECK" "$DBSAMPLE" 2>&1)
+expect_rc "DB-1 記入済みサンプルは 0 で終わる" 0 $?
+expect "DB-2 記入済みサンプルの違反は 0 件" has "NG: 0件" "$out"
+expect "DB-3 記入済みサンプルの件数を出す" has "テーブル: 5件 (有効: 4件)、制約: 5件、検索: 7件、マイグレーション: 6件" "$out"
+
+out=$(python3 "$DBCHECK" "$DBBAD" 2>&1)
+expect_rc "DB-4 不良例は 1 で終わる" 1 $?
+expect "DB-5 不良例の違反の件数" has "NG: 20件" "$out"
+expect "DB-6 不良例の ER図の違反を出す" has "erDiagram に有効なテーブル一覧にないエンティティ「audit_logs」があります" "$out"
+expect "DB-7 不良例の外部キーの参照切れを出す" has "外部キー参照先テーブル「categories」がテーブル一覧にありません" "$out"
+expect "DB-8 不良例のインデックス設計の食い違いを出す" has "使用インデックス「idx_courses_status_category」がテーブル「TBL-002」のテーブル定義にありません" "$out"
+expect "DB-9 不良例のマイグレーションの不備を出す" has "破壊的な変更ですが、切り戻しまたは検証方法にバックアップ・退避・復元の扱いがありません" "$out"
+
+out=$(python3 "$DBCHECK" "$DBTEMPLATE" 2>&1)
+expect_rc "DB-10 テンプレートは未記入のため 1 で終わる" 1 $?
+expect "DB-11 テンプレートに必須の9章がそろっている" not "必須の章" "$out"
+expect "DB-12 テンプレートの置き換え印を出す" has "未記入の印「<システム名>」が残っています" "$out"
+
+# db_variant <名前> <sed の式>: 記入済みサンプルを sed で1か所壊して検査する
+db_variant() {
+  sed -e "$2" "$DBSAMPLE" > "$work/db-$1.md"
+  python3 "$DBCHECK" "$work/db-$1.md" 2>&1
+}
+
+out=$(db_variant no-rollback-policy '/^切り戻し方針:/d')
+expect_rc "DB-13 マイグレーションの見出し語がなければ 1 で終わる" 1 $?
+expect "DB-14 切り戻し方針の欠落を出す" has "章「マイグレーション設計」に「切り戻し方針:」の行がありません" "$out"
+
+out=$(db_variant unknown-index '/^| QRY-001 /s/idx_courses_category_status/idx_courses_status_category/')
+expect_rc "DB-15 使用インデックスがテーブル定義になければ 1 で終わる" 1 $?
+expect "DB-16 使用インデックスの食い違いを出す" has "使用インデックス「idx_courses_status_category」がテーブル「TBL-002」のテーブル定義にありません" "$out"
+
+out=$(db_variant missing-retention '/^| TBL-003 (`course_sessions`) |/d')
+expect_rc "DB-17 有効テーブルの保持方針がなければ 1 で終わる" 1 $?
+expect "DB-18 保持方針の欠落を出す" has "有効なテーブル「TBL-003」(course_sessions) の保持期間と削除方針が" "$out"
+
+python3 "$DBCHECK" "$work/no-such-database-design.md" > /dev/null 2>&1
+expect_rc "DB-19 設計書がなければ 2 で終わる" 2 $?
 
 echo
 echo "PASS ${pass} / FAIL ${fail}"
