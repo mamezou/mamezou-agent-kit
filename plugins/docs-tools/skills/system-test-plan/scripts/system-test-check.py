@@ -10,17 +10,24 @@ Markdown の計画書を読み、次の違反を [NG] の行で出す。標準�
 - 先頭の計画の前提の表に、計画名、対象システム、テスト責任者、テスト期間、最終更新日がない。
   最終更新日とテスト期間の日付が読めない、または前後関係が矛盾する。
   テスト期間が、準備工程を含むスケジュール全体の最初の開始日から最後の終了日までと一致しない
-- 各章の表に必須の列がない。行がない。必須の列が空である。
-  必須の列がそろう表が章に2つ以上あるときは、書いた順につないで1つの表として見る
-- 範囲ID、種別ID、環境ID、データID、基準ID、リスク番号の形式が違うか重複する。
+- 表に見出しの行と区切りの行がない (空行で途切れた表を含む)。行のセルが見出しの列より多い。
+  各章の表に必須の列がない。行がない。必須の列が空である。必須の列を1つでも持つ表は、書いた順につないで
+  1つの表として見て、足りない列を出す。必須の列を1つも持たない表だけを補助の表とみなす
+- 範囲ID、種別ID、環境ID、データID、基準ID、リスク番号の形式が違うか重複する。重大度が重複する。
   リスクの状態が 未対応、対応中、解決済み、受容 のどれでもない
-- テスト責任者、管理者、担当、判定者や、根拠・対応などの必須の欄が「未定」「後日決定」「-」などである
+- 文書のどこかで参照した TR、TT、ENV、DAT、CR、RSK の ID が表にない。範囲は間の番号も見る。
+  どのテスト種別からも参照しない範囲ID がある
+- 計画名、対象システム、テスト責任者、管理者、担当、判定者や、根拠・対応などの必須の欄が
+  「未定」「後日決定」「協議中」「該当なし」「-」などである
 - 入退場基準で入場か退場のどちらかがない。基準に数値と単位または件数がない。
-  計画したテストケースの総数がテスト種別表の件数の合計と合わない、または各種別で総数へ含めるか分からない
+  合格率や完了率が 0% 超から 100% の「以上」でない。未解決障害数が 0 件か「以下」でない。
+  計画したテストケースの総数が、テスト種別表の件数の合計や、測定方法に書いた内訳と合わない、
+  または各種別で総数へ含めるか分からない
 - スケジュール、環境、テストデータ、リスクの日付が YYYY-MM-DD の実在する日付でない。
   依存関係に工程名や ENV/DAT の ID を書いたとき、前工程の終了前に後工程が始まる、
-  または環境・データの準備日より前に使う工程が始まる
-- 障害管理に必須の見出し語がない。初動連絡と対応期限に時間や営業日の数値がない
+  または環境・データの準備日より前に使う工程が始まる。表に無い工程名を書いている。
+  退場判定がテストの工程の終了前に始まる
+- 障害管理に必須の見出し語がない。初動連絡と対応期限に時間や営業日の数値がない、0 分以内や 24 時間以降である
 - TODO、TBD、○○、<計画名>、<service-name> などの未記入の印が残っている。
   ヒアドキュメントとリダイレクト (<<EOF、<input.sql)、比較式 ($3<5、<=、<100 件)、
   型の引数 (List<String>)、主な HTML 要素 (<kbd>、<BR>、</details>) は印とみなさない
@@ -33,9 +40,13 @@ Markdown の計画書を読み、次の違反を [NG] の行で出す。標準�
 使い方: system-test-check.py <計画書.md>
 終了コード: 0 は違反なし、1 は違反あり、2 は引数の誤りか読めないファイル
 """
+import html
 import re
 import sys
+import unicodedata
+from collections import namedtuple
 from datetime import datetime
+from decimal import Decimal
 
 REQUIRED = (
     "テスト範囲", "対象外範囲", "テスト種別", "環境", "テストデータ",
@@ -73,6 +84,16 @@ ID_FORMATS = {
     "番号": ("RSK", "リスク番号"),
 }
 
+ID_TITLES = {
+    "TR": "テスト範囲", "TT": "テスト種別", "ENV": "環境", "DAT": "テストデータ", "CR": "入退場基準", "RSK": "リスク",
+}
+# 決まった値しか書けない列。値の検査で見るため、未定の検査はしない
+ENUM_COLUMNS = ("区分", "状態")
+# 理由のない「なし」が、決まった値になる列
+NONE_COLUMNS = ("依存関係", "本番との差異", "個人情報の扱い", "退場への影響")
+# 「連携先の仕様が未定」のように、決まっていないことを内容として書く列。語だけの値を未定とみなす
+CONTENT_COLUMNS = ("内容", "影響", "対象外とする理由")
+
 RISK_STATES = ("未対応", "対応中", "解決済み", "受容")
 
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
@@ -83,42 +104,149 @@ CELL_DELIMITER = re.compile(r"(?<!\\)\|")
 QUOTE = re.compile(r"^ {0,3}>[ \t]?")
 DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 PERIOD = re.compile(
-    r"^\s*([0-9]{4}-[0-9]{2}-[0-9]{2})\s*(?:から|[-‐‑–—~〜])\s*([0-9]{4}-[0-9]{2}-[0-9]{2})\s*(?:まで)?\s*$"
+    r"([0-9]{4}-[0-9]{2}-[0-9]{2})\s*(?:から|[-‐‑–—―−~〜])\s*([0-9]{4}-[0-9]{2}-[0-9]{2})\s*(?:まで)?"
 )
 LIST_ITEM = re.compile(r"^[ \t]*(?:[-*+]|[0-9]+[.)])[ \t]+")
+MARKUP = re.compile(r"[*`_~]")
 
-# 担当や管理者が決まっていないことを示す値。「未定義の値の担当」のような語の一部と、
-# 「- 基盤チーム」のような記号の後に中身がある値は含まない。
-NO_OWNER = re.compile(
-    r"[\s(（*`]*"
-    r"(?:(?:(?:担当|判断|判定|確認|責任|管理)者?(?:は|が)?)?"
-    r"(?:未定|未確定|未設定|未決(?:定)?|不明|なし|無し|調整中|検討中|確認中|要確認|要検討"
-    r"|後日(?:決定|記入)|別途検討|[nN]/?[aA])(?:です|である|する|します)?(?=$|[\s。、,.:：()（）*`])"
-    r"|[-‐‑–—―−－ー/／?？…]+[\s)）*`]*(?:$|[。(（]))"
+# 決まっていないことを示す値。全角の英数字と記号を半角に直し、強調とコードの記号を除いた値に当てる (undecided を参照)。
+# performance-test-check.py と同じ考え方で、語の後の区切りまで見る。「未定義の値の件数」のような語の一部には当たらない
+UNDECIDED_SUBJECT = (
+    r"(?:(?:(?:担当|判断|判定|確認|責任|管理|通知|連絡|対応|当番|窓口|チーム|役割|方法|内容|詳細|時期|日程|日時|期限|体制"
+    r"|条件|基準|根拠|目標|目的|数値|値|件数|人数|環境|構成|データ|差異|手順|名称|対象)(?:者|先)?){1,3}"
+    r"[ \t]*(?:は|が|も|:)?[ \t]*)?(?:現在|現時点では|まだ)?[ \t]*"
 )
-# 人以外の必須の欄で、決まっていないことを示す値。「なし」は依存関係や差異の説明で使えるため含めない。
-NO_VALUE = re.compile(
-    r"(?:未定|未確定|未設定|未決(?:定)?|未記入|不明|調整中|検討中|確認中|要確認|要検討|後日(?:決定|記入)|別途検討)"
-    r"(?:です|である|する|します)?(?=$|[\s。、,.:：()（）*`])",
+UNDECIDED_WORD = (
+    r"(?:未定|未決(?:定)?|未記入|TBD|T\.B\.D\.?|TBC|TBA|TODO|(?:決まって|決めて)い(?:ない|ません)"
+    r"|(?:別途|後日|今後|追って|後で|これから)(?:協議|検討|定める|調整|決定|決める|連絡|記入|記載|確定)(?:する|します|予定)?"
+    r"|(?:決まり|確定|決定)次第(?:記入|記載|連絡)?(?:する|します)?)"
+)
+UNSETTLED_WORD = (
+    r"(?:未確定|未設定|未確認|未選定|未調整|未検討|未作成|不明|調整中|検討中|確認中|協議中|相談中|選定中|策定中|作成中|保留中?"
+    r"|要確認|要検討|要調整|要相談|要協議)"
+)
+NONE_WORD = r"(?:(?:該当|特に)?[ \t]*(?:なし|無し)|N/?A)"
+POLITE = r"(?:です|である)?"
+OPENING = r"[\s(「『【\[]*"
+CLOSING = r"[\s)」』】\]]*"
+BOUNDARY = r"(?=$|[\s。、,.:;()「」『』【】\[\]])"
+DASH = r"[-‐‑–—―−ー─]"
+DASHES = (
+    rf"(?:[-‐‑–—―−ー─/?.・…]+{CLOSING}(?:$|[。(])"
+    rf"|{DASH}+(?:[ \t]+(?![0-9])\S|(?=[\u3041-\u3096\u30a1-\u30fa\u3400-\u9fff])))"
+)
+# 「(確認中、出荷済み) の遷移」のように、状態の名前を並べた値の2つ目。未定とはみなさない
+NEXT_STATE = r"[ \t]*[^、。()0-9]{0,12}(?:済み?|中|待ち|完了|確定|取消|取り消し|キャンセル|承認|却下|受付|保留)(?:[、,)」のとや]|$)"
+UNSETTLED_END = rf"(?:$|[。.:;]|[、,](?!{NEXT_STATE}))"
+# 語の後ろか末尾の括弧に「未定」があるときは、前に値があっても決まっていないとみなす。例: 運用チーム (担当者未定)
+UNDECIDED_NOTE = rf".*\({UNDECIDED_SUBJECT}{UNDECIDED_WORD}{POLITE}\)[。.]?$"
+# テスト責任者、担当、判定者など。「なし。後日決める」「不明 (確認する)」のように説明が続いても、相手が決まっていないとみなす
+NO_OWNER = re.compile(
+    rf"{OPENING}(?:{UNDECIDED_SUBJECT}(?:{UNDECIDED_WORD}|{UNSETTLED_WORD}|{NONE_WORD}){POLITE}{BOUNDARY}|{DASHES})"
+    rf"|.*\({UNDECIDED_SUBJECT}{UNSETTLED_WORD}{POLITE}\)[。.]?$|{UNDECIDED_NOTE}",
     re.IGNORECASE,
 )
-# 記号だけの値は、人以外の欄でも未記入とみなす。
-DASH_ONLY = re.compile(r"^[\s(（*`]*[-‐‑–—―−－ー/／?？…]+[\s)）*`]*[。.]?$")
+# ほかの欄。「なし (構成もデータ量も同じ)」のように理由を添えた「なし」と、「未確定の注文」のように
+# 状態の名前として使った語は、決まった値とみなす
+NO_VALUE = re.compile(
+    rf"{OPENING}(?:{UNDECIDED_SUBJECT}(?:{UNDECIDED_WORD}{POLITE}{BOUNDARY}"
+    rf"|{UNSETTLED_WORD}{POLITE}{CLOSING}(?:\([^()]*\)?)?{CLOSING}{UNSETTLED_END}"
+    rf"|{NONE_WORD}{POLITE}{CLOSING}[。.]?{CLOSING}$)|{DASHES})|{UNDECIDED_NOTE}",
+    re.IGNORECASE,
+)
+# 「正常系を実行する。詳細は後日決定する」「データ量は未定」のように、後ろの文が決まっていない値
+UNDECIDED_SENTENCE = re.compile(
+    rf"(?:{UNDECIDED_SUBJECT}|.*(?:は|が|も|を)[ \t]*(?:まだ|現在)?[ \t]*){UNDECIDED_WORD}{POLITE}[ \t]*$", re.IGNORECASE)
+NO_CONTENT = re.compile(
+    rf"{OPENING}(?:(?:{UNDECIDED_WORD}|{UNSETTLED_WORD}){POLITE}{CLOSING}(?:\([^()]*\))?[。.]?{CLOSING}$"
+    rf"|{NONE_WORD}{POLITE}{CLOSING}[。.]?{CLOSING}$|{DASHES})",
+    re.IGNORECASE,
+)
+UNSETTLED_WITH_NOTE = re.compile(rf"{UNSETTLED_WORD}{POLITE}[ \t]*\(([^()]*)\)$", re.IGNORECASE)
+NONE_ONLY = re.compile(r"(?:該当|特に)?[ \t]*(?:なし|無し)(?:です)?[。.]?$")
+NONE_WITH_NOTE = re.compile(rf"{NONE_WORD}[ \t]*\(([^()]*)\)[。.]?$", re.IGNORECASE)
+NONE_SECTION = re.compile(
+    r"(?:(?:リスク|該当(?:する)?(?:事項|項目|リスク)?|現時点|特)(?:と|は|も|に|で|の|:|[ \t])*)*"
+    r"(?:なし|無し|ない|ありません)(?:です)?[ \t]*(?:$|[。、(].*)"
+)
+
+# 文書の全体から読む ID。「NFR-TR-001」「CR-2026-001」のような、ほかの体系の ID の一部には当てない
+ID_PREFIX = r"(?:TR|TT|ENV|DAT|CR|RSK)"
+ID_START = r"(?<![A-Za-z0-9_-])"
+ID_END = r"(?![A-Za-z0-9_]|-[A-Za-z0-9])"
+SHORT_END = r"(?=[ \t]*(?:$|[、。,.()|」/・+]|まで|の|が|を|は|と|で|に|も))"
+ID_RANGE = re.compile(
+    rf"{ID_START}(?P<prefix>{ID_PREFIX})-(?P<first>[0-9]+)(?:"
+    rf"[ \t]*(?:から|[-‐‑–—―−~〜])[ \t]*(?P=prefix)-(?P<last>[0-9]+){ID_END}"
+    rf"|(?<=-[0-9]{{3}})(?:[ \t]*[~〜][ \t]*|[‐‑–—―−-])(?P<short>[0-9]{{3}}){SHORT_END}"
+    rf"|[ \t]*から[ \t]*(?P<until>[0-9]{{3}})(?=[ \t]*(?:$|まで|[、。,.()|])))"
+)
+ID_TOKEN = re.compile(rf"{ID_START}({ID_PREFIX})-([0-9]+){ID_END}")
+# 「TR-001・002」「TR-001/002」の後ろの番号
+ID_LISTED = re.compile(rf"{ID_START}({ID_PREFIX})-[0-9]{{3}}((?:[ \t]*[・/][ \t]*[0-9]{{3}})+){SHORT_END}")
+ALL_SCOPES = re.compile(r"(?:すべて|全て|全)(?:の)?(?:テスト)?(?:対象)?範囲")
 
 # 入退場基準の定量性。件数、割合、人数、期間、時間、残数のどれかを要求する。
 NUMBER = r"[0-9][0-9,]*(?:\.[0-9]+)?"
-QUANTIFIED = re.compile(
-    rf"(?<![A-Za-z0-9_.]){NUMBER}[ \t]*(?:%|％|パーセント|件|個|本|回|人|名|日|営業日|時間|分|秒|件/|ケース)"
+NUMBER_START = r"(?<![A-Za-z0-9_.])(?<![0-9],)"
+TIME_UNIT = r"(?:営業日|日間?|週間?|(?:か|ヶ|ヵ|カ|ケ)月間?|時間|分間?|秒間?)"
+DEFECT_UNIT = r"(?:件|個|票|つ)"
+PEOPLE_UNIT = r"(?:人|名)"
+OTHER_UNIT = (
+    r"(?:本|回|ケース|画面|項目|機能|シナリオ|パターン|台|環境|種類?|帳票|API|ファイル|テーブル|レコード|行|ページ|箇所|[かヶヵ]所"
+    r"|セット|業務|拠点|店舗|ロール|役割|ジョブ|バッチ|点|割|ミリ秒|ms)"
 )
-TIME_QUANTITY = re.compile(rf"(?<![A-Za-z0-9_.]){NUMBER}[ \t]*(?:分|時間|営業日|日)")
-TEST_CASE_TOTAL = re.compile(r"計画したテストケース[ \t]*([0-9][0-9,]*)[ \t]*件")
-TEST_CASE_COUNT = re.compile(r"テストケース[ \t]*([0-9][0-9,]*)[ \t]*件")
-TEST_CASE_EXCLUDED = re.compile(r"全体計画のテストケース(?:件数|総数)には含めない")
+QUANTITY = re.compile(
+    rf"{NUMBER_START}(?P<n>{NUMBER})[ \t]*(?:(?P<percent>%|パーセント)|(?P<defect>{DEFECT_UNIT})|(?P<people>{PEOPLE_UNIT})"
+    rf"|(?P<time>{TIME_UNIT})|(?P<other>{OTHER_UNIT}))|(?P<zero>ゼロ|(?<![0-9A-Za-z_.,/-])0(?![0-9.,A-Za-z_/-]))(?:[ \t]*件)?"
+)
+# 数量と間違えやすい数字。重大度1・2、重大度 1 から 3
+SEVERITY = re.compile(r"(?:重大度|重要度|優先度|ランク|レベル)[ \t]*[0-9A-Z](?:[ \t]*(?:[・/、,~〜-]|から|と|か|または|および)[ \t]*[0-9A-Z](?![0-9A-Za-z]|[ \t]*(?:件|個|%)))*")
+DEFECT = re.compile(r"障害|不具合|欠陥|バグ|未解決|残件|残課題|未修正|未対応|エラー")
+OPEN_DEFECT = re.compile(r"未解決|残|未対応|未修正|未完了|新規|発生|障害数|件数")
+OTHER_SUBJECT = re.compile(r"ケース|項目|画面|データ|環境|確認対象|要員|担当|機能|シナリオ|マスタ|手順|期間")
+BAD_RATE = re.compile(r"(?:失敗|エラー|不合格|未実行|未実施|未完了|未解決|未消化|障害|欠陥|不良|不具合|NG)(?:の)?(?:発生)?(?:率|割合)")
+GOOD_RATE = re.compile(r"率|割合|カバレッジ|網羅|完了|合格|実行|実施|成功|達成|もの")
+SUBJECTIVE = re.compile(
+    r"(?:問題|支障|異常|懸念)(?:が|は|も)?[ \t]*(?:ない|なし|無い|無し|ありません)|十分|適切|良好|妥当|おおむね|概ね|ほぼ|だいたい")
+NEGATED = r"(?:ない|ず|なければ|ません)"
+UPPER_AFTER = (
+    rf"以下|以内|未満|まで(?!に)|(?:を[ \t]*)?(?:超え{NEGATED}|上回ら{NEGATED})|(?:を[ \t]*)?下回(?!ら)|より(?:も)?(?:少な|小さ|低)"
+)
+LOWER_AFTER = (
+    rf"以上|以降|(?:を[ \t]*)?(?:超(?!え{NEGATED})|上回(?!ら))|(?:を[ \t]*)?下回ら{NEGATED}|より(?:も)?(?:多|大き|高)"
+)
+DIRECTION_AFTER = re.compile(rf"[ \t(]*(?:(?P<upper>{UPPER_AFTER})|(?P<lower>{LOWER_AFTER}))")
+DIRECTION_BEFORE = re.compile(
+    r"(?:(?P<upper><=?|[≤≦⩽]|上限|最大|多くとも)|(?P<lower>(?<![-=])>=?|[≥≧⩾]|下限|最低|少なくとも))(?:[ \t]|でも|は|を|:|約)*$")
+# 「5 件以上の場合は退場しない」のような、満たさないときの言い方。向きが逆になる
+REJECTED = re.compile(r"[ \t]*(?:なら|であれば|の?(?:場合|とき|時)|あれば|残(?:る|って)[^、。]{0,4}(?:場合|とき|なら))[^。]*(?:ない|不可|延期|中断|見送|認めず|ません)")
 
-# スケジュールの依存関係は「、」またはコンマで区切る。ID の範囲は DAT-001 から DAT-004 の形を展開する。
-DEPENDENCY_SEPARATOR = re.compile(r"[、,，]")
-DEPENDENCY_ID = re.compile(r"^(ENV|DAT)-[0-9]{3}$")
-DEPENDENCY_ID_RANGE = re.compile(r"^(ENV|DAT)-([0-9]{3})\s*から\s*(?:(ENV|DAT)-)?([0-9]{3})$")
+# 障害管理の期限。「当日中」「翌営業日中」は、数値が無くても期限が決まる
+DURATION = re.compile(rf"{NUMBER_START}({NUMBER})[ \t]*{TIME_UNIT}")
+NAMED_DEADLINE = re.compile(r"(?:当日|同日|即日|翌日|翌営業日|次の?営業日|翌週|当週|週内|月内|当月|翌月)[^、。]{0,12}?(?:中|まで|以内|に)|即日|当日|翌営業日")
+LATE = re.compile(r"[ \t]*(?:以降|以上|を?超え(?!ない|ず)|を?過ぎ|より後|経過|後(?!まで|以内))")
+
+# テストケースの件数。「テストケース 180 件」「180 件のテストケース」「テストケース総数は 240 件」
+CASE_UNIT = r"(?:件|個|本|ケース)"
+TEST_CASES = re.compile(
+    rf"(?P<label>[^\s、。()+=]*?)テストケース(?:の)?(?:総数|件数|数|合計)?(?:は|が|:)?[ \t]*(?:全|計|合計)?[ \t]*(?P<after>[0-9][0-9,]*)[ \t]*{CASE_UNIT}"
+    rf"|{NUMBER_START}(?P<before>[0-9][0-9,]*)[ \t]*{CASE_UNIT}の(?P<label2>[^\s、。()+=0-9]{{0,12}}?)テストケース"
+)
+CASE_LABEL_FILLER = re.compile(r"計画した|計画する|計画済みの|予定した|実施する|実行する|全体の|全部の|すべての|全ての|全|総|計")
+CASE_PART = re.compile(r"うち|優先度|重大度|追加|回帰|再実行|未実行|自動|残")
+TEST_CASE_EXCLUDED = re.compile(r"総数(?:に|には|へ|へは)?[ \t]*(?:含め(?:ない|ず|ません)|対象外)|件数には含め(?:ない|ず|ません)")
+BREAKDOWN = re.compile(rf"(?<![A-Za-z0-9_-])(TT-[0-9]{{3}})(?![0-9])[^0-9、。+=]{{0,20}}?([0-9][0-9,]*)[ \t]*{CASE_UNIT}")
+
+# スケジュールの依存関係は「、」またはコンマで区切る。
+DEPENDENCY_SEPARATOR = re.compile(r"[、,]")
+COMPLETION = re.compile(r"[ \t]*(?:の|が)?[ \t]*(?:(?:すべて|全て)[ \t]*)?(?:準備|利用開始)?(?:完了|終了|開始)?(?:後|まで)?$")
+ALL_TEST_PROCESSES = re.compile(r"(?:すべて|全て|全)(?:の)?(?:テスト|試験)(?:の)?工程")
+ALL_PROCESSES = re.compile(r"(?:すべて|全て|全)(?:の)?(?:先行|前)?(?:の)?工程|上記(?:の)?(?:すべて|全て|全工程)")
+PROCESS_LIKE = re.compile(r"[^のをがはに\s]*(?:テスト|試験|工程|準備|判定|整理|検証|リハーサル)")
+TEST_PROCESS = re.compile(r"テスト|試験")
+NOT_TEST_PROCESS = re.compile(r"準備|設計|計画|環境|作成|判定|レビュー")
+EXIT_PROCESS = re.compile(r"(?:退場|終了|完了)(?:の)?判定")
 
 # 未記入の印とみなす <...> の判定に使う文字の範囲。cutover-check.py の判定を元にし、数値で始まる日本語の印も検出する。
 JAPANESE = "\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff々〆"
@@ -140,8 +268,156 @@ PLACEHOLDER = re.compile(
 )
 
 
+Table = namedtuple("Table", "line header rows headed")
+
+
 def strip_number(title):
     return NUMBERING.sub("", title).strip()
+
+
+def normalized(value):
+    """全角の英数字と記号、HTML の文字参照、強調とコードの記号の違いをなくす。"""
+    text = re.sub(r"(?i)<br[ \t]*/?>", "、", html.unescape(value))
+    text = unicodedata.normalize("NFKC", text).replace("**", "").replace("`", "")
+    return re.sub(r"[ \t]+", " ", text).strip()
+
+
+def without_notes(value):
+    """括弧の中の補足を除く。"""
+    previous = None
+    while previous != value:
+        previous, value = value, re.sub(r"\([^()]*\)", " ", value)
+    return re.sub(r"[ \t]+", " ", value).strip()
+
+
+def undecided(value, pattern=NO_VALUE):
+    """「未定」「-」などの、決まっていないことを示す値か。強調やコードの記号と、全角・半角の違いは無視する。"""
+    if not value.strip():
+        return False
+    text = re.sub(r"\s+", " ", MARKUP.sub("", unicodedata.normalize("NFKC", value))).strip()
+    if not text or pattern.match(text):
+        return True
+    note = NONE_WITH_NOTE.match(text)  # なし (未定)
+    return note is not None and undecided(note.group(1))
+
+
+def undecided_action(value):
+    """リスクの対応が決まっていないか。「確認中。事業責任者へ確認する」のように続きがあれば決まっている。"""
+    if undecided(value, re.compile(UNDECIDED_NOTE)):
+        return True
+    parts = [part for part in re.split(r"[。、,:;]", unicodedata.normalize("NFKC", value)) if part.strip()]
+    for part in parts:
+        note = UNSETTLED_WITH_NOTE.match(MARKUP.sub("", part).strip())
+        if not undecided(part) or (note and not undecided(note.group(1))):
+            return False
+    return bool(parts)
+
+
+def id_ranges(text):
+    """ID の範囲を [(書いてある文字列, 接頭辞, 始まり, 終わり)] で返す。"""
+    return [(m.group(0), m.group("prefix"), int(m.group("first")),
+             int(m.group("last") or m.group("short") or m.group("until"))) for m in ID_RANGE.finditer(text)]
+
+
+def ids_in(text):
+    """文の中の ID を集合にする。「DAT-001 から DAT-004」と「ENV-001〜003」は間の番号も含める。"""
+    ids = set()
+    for m in ID_RANGE.finditer(text):
+        prefix, first, last = m.group("prefix"), m.group("first"), m.group("last") or m.group("short") or m.group("until")
+        ids.update((f"{prefix}-{first}", f"{prefix}-{last}"))
+        if int(last) - int(first) < 1000:
+            ids.update(f"{prefix}-{number:03d}" for number in range(int(first) + 1, int(last)))
+    rest = ID_RANGE.sub(" ", text)
+    for m in ID_LISTED.finditer(rest):
+        ids.update(f"{m.group(1)}-{number}" for number in re.findall(r"[0-9]{3}", m.group(2)))
+    ids.update(f"{prefix}-{number}" for prefix, number in ID_TOKEN.findall(rest))
+    return ids
+
+
+def direction(text, start, end):
+    """数量の合格の向きを "upper"、"lower"、None で返す。"""
+    m = DIRECTION_AFTER.match(text, end)
+    if m:
+        found = "upper" if m.group("upper") else "lower"
+        if REJECTED.match(text, m.end()):
+            return "lower" if found == "upper" else "upper"
+        return found
+    m = DIRECTION_BEFORE.search(text[max(0, start - 30):start])
+    return ("upper" if m.group("upper") else "lower") if m else None
+
+
+def criterion_problem(value):
+    """入退場基準の値の違反の文言を返す。違反がなければ None を返す。"""
+    missing = "に数値と単位または件数がありません。完了率、件数、未解決障害数などで書く"
+    if re.match(rf"{OPENING}{NONE_WORD}(?:$|[\s。、(])", value):
+        return "では、何が無いことを求めるのか分かりません。「重大度1の未解決障害が 0 件」のように対象と件数で書く"
+    text = SEVERITY.sub(lambda m: "重大度" + " " * (len(m.group(0)) - 3), ID_TOKEN.sub(lambda m: " " * len(m.group(0)), value))
+    text = DATE.sub(lambda m: " " * len(m.group(0)), text)
+    found = []
+    previous, defects = 0, False
+    for m in QUANTITY.finditer(text):
+        before = text[previous:m.start()]
+        if DEFECT.search(before):
+            defects = True
+            subject = before
+        elif OTHER_SUBJECT.search(before):
+            defects = False
+        if m.group("zero") and not (defects or re.search(r"残|未|数|件", before)):
+            continue
+        found.append(m)
+        previous = m.end()
+        way = direction(text, m.start(), m.end())
+        shown = value[m.start():m.end()]
+        number = Decimal(0) if m.group("zero") else Decimal(m.group("n").replace(",", ""))
+        after = DIRECTION_AFTER.match(text, m.end())
+        if after:
+            shown = value[m.start():after.end()]
+        if m.group("percent"):
+            clause = re.split(r"[、。]", text[max(0, m.start() - 200):m.start()])[-1]
+            rates = list(re.finditer(BAD_RATE, clause))
+            if number > 100:
+                return f"の「{shown}」が 100% を超えています。0% より大きく 100% 以下の値で書く"
+            if rates:
+                if way == "lower" or (way is None and number > 0):
+                    return f"の「{shown}」の向きが逆か、ありません。失敗や未完了の割合は「以下」で書く"
+            elif GOOD_RATE.search(clause) or way:
+                if number == 0:
+                    return f"の「{shown}」は、何も終わっていなくても満たします。0% より大きく 100% 以下の値で書く"
+                if way == "upper" or (way is None and number < 100):
+                    return f"の「{shown}」の向きが逆か、ありません。合格率、実行率、完了率は「以上」か 100% で書く"
+        elif defects and (m.group("defect") or m.group("zero")):
+            tail = text[m.end():]
+            # 「障害票 20 件の確認完了率」「障害 20 件がすべて解決」の 20 件は、残ってよい件数ではない
+            if re.match(r"[ \t]*(?:の(?!み)|中|のうち)", tail) and number > 0:
+                continue
+            if (number > 0 and way is None and not OPEN_DEFECT.search(subject)
+                    and re.search(r"解決|修正|クローズ|完了|再テスト", tail)):
+                continue
+            if way == "lower" or (number > 0 and way is None) or (number == 0 and re.match(r"[ \t]*未満", tail)):
+                return f"の「{shown}」の向きが逆か、ありません。未解決障害数は「0 件」か「3 件以下」のように書く"
+    rest = DIRECTION_AFTER.sub(" ", QUANTITY.sub(" ", text))
+    if found and not re.search(rf"[A-Za-z{JAPANESE}]", re.sub(r"である|とする|です|約|計|全|が|は|で|を|に|の", "", rest)):
+        return "では、何の数値か分かりません。「重大度1の未解決障害が 0 件」のように対象を書く"
+    if not found and not (DEFECT.search(text) and re.search(r"(?:障害|不具合|欠陥|バグ)(?:が|は|も)?[ \t]*(?:1件も)?(?:なし|無し|ない|存在しない|残っていない)", text)):
+        return missing
+    if SUBJECTIVE.search(text) and all(m.group("people") or m.group("time") or m.group("other") == "回" for m in found):
+        return missing
+    return None
+
+
+def test_case_count(text):
+    """文に書いたテストケースの件数。「正常系テストケース 100 件、異常系テストケース 80 件」は足し、内訳は足さない。"""
+    counts = []
+    outside = without_notes(text)
+    for m in TEST_CASES.finditer(outside):
+        label = CASE_LABEL_FILLER.sub("", m.group("label") or m.group("label2") or "")
+        if "うち" in outside[max(0, m.start() - 4):m.start()] or "うち" in label:
+            continue
+        counts.append((label, int((m.group("after") or m.group("before")).replace(",", ""))))
+    if not counts:
+        return None
+    whole = [count for label, count in counts if not label]
+    return whole[0] if whole else sum(dict(counts).values())
 
 
 def cells(row):
@@ -181,7 +457,10 @@ class SystemTestPlan:
         self.in_code = []
         self.headings = []  # (行の添字, 階層, 番号を除いた題)
         self.problems = []  # (行の添字か None, 文言)
+        self.own_ids = {}  # {ID を定義した行の添字: その行の ID の集合}
+        self.reported = set()  # 依存関係の検査で出した (行の添字, ID)
         self._scan()
+        self.all_tables = self._read_tables()
 
     def _scan(self):
         fence = None
@@ -219,29 +498,38 @@ class SystemTestPlan:
             result.append((title, i, end))
         return result
 
-    def tables(self, start, end):
-        """章の中の表を [(最初の行の添字, 見出しのセル, [(行の添字, セル)])] で返す。"""
-        groups = []
-        rows = []
-        for i in range(start + 1, end):
-            s = self.lines[i].strip()
-            if not self.in_code[i] and s.startswith("|"):
-                rows.append((i, cells(s)))
-                continue
-            if rows:
+    def _read_tables(self):
+        """文書の表を全部読む。セルは normalized を通した値で持つ。"""
+        groups, rows = [], []
+        for i, line in enumerate(self.lines):
+            if not self.in_code[i] and line.strip().startswith("|"):
+                rows.append((i, cells(line)))
+            elif rows:
                 groups.append(rows)
                 rows = []
         if rows:
             groups.append(rows)
-
-        result = []
+        tables = []
         for rows in groups:
-            header_line, header = rows[0]
-            body = rows[1:]
-            if body and all(SEPARATOR_CELL.match(c) for c in body[0][1]):
-                body = body[1:]
-            result.append((header_line, header, body))
-        return result
+            line, header = rows[0]
+            headed = len(rows) > 1 and all(SEPARATOR_CELL.match(c) for c in rows[1][1])
+            tables.append(Table(
+                line, [re.sub(r"\s", "", normalized(c)) for c in header],
+                [(i, [normalized(c) for c in values]) for i, values in rows[2 if headed else 1:]], headed))
+        return tables
+
+    def tables(self, start, end):
+        return [t for t in self.all_tables if start < t.line < end and t.headed]
+
+    def check_table_shapes(self):
+        for table in self.all_tables:
+            if not table.headed:
+                self.ng(table.line, "表に、見出しの行と区切りの行 (|---|) がありません。"
+                                    "表の途中の空行を消すか、分けた表にも見出しを書く")
+                continue
+            for i, values in table.rows:
+                if len(values) > len(table.header):
+                    self.ng(i, "表の行のセルが見出しの列より多くあります。セルの中の | は \\| と書く")
 
     def check_structure(self):
         found = {}
@@ -283,7 +571,7 @@ class SystemTestPlan:
         if not tables:
             self.ng(None, "先頭に計画の前提の表がありません。" + "、".join(METADATA_FIELDS) + "を書く")
             return None
-        table_line, header, body = tables[0]
+        table_line, header, body, _ = tables[0]
         if "項目" not in header or "内容" not in header:
             self.ng(table_line, "計画の前提の表は「項目」と「内容」の列で書く")
             return None
@@ -306,6 +594,11 @@ class SystemTestPlan:
         if OWNER_FIELD in fields:
             i, value = fields[OWNER_FIELD]
             self.check_owner(i, value, f"計画の前提の表の「{OWNER_FIELD}」")
+        for name in ("計画名", "対象システム", "テスト期間", "最終更新日"):
+            if name in fields:
+                i, value = fields[name]
+                if self.check_value(i, value, f"計画の前提の表の「{name}」"):
+                    fields[name] = (i, "")
         if "最終更新日" in fields:
             i, value = fields["最終更新日"]
             if value and not PLACEHOLDER.search(value) and not valid_date(value):
@@ -328,57 +621,75 @@ class SystemTestPlan:
 
     def check_owner(self, index, value, where):
         """担当や判定者の値が「未定」「-」などなら違反にする。空と未記入の印は、別の違反として出す。"""
-        if value and not PLACEHOLDER.search(value) and NO_OWNER.match(value):
+        if value and not PLACEHOLDER.search(value) and undecided(value, NO_OWNER):
             self.ng(index, f"{where}が「{value}」です。役割かチーム名を書く")
 
-    def check_value(self, index, value, where):
-        """必須の欄の値が「未定」「後日決定」などなら違反にする。"""
-        if value and not PLACEHOLDER.search(value) and (NO_VALUE.search(value) or DASH_ONLY.match(value)):
+    def check_value(self, index, value, where, column=""):
+        """必須の欄の値が「未定」「後日決定」などなら違反にして、True を返す。"""
+        if not value or PLACEHOLDER.search(value):
+            return False
+        if column in NONE_COLUMNS and NONE_ONLY.match(value):
+            return False
+        if column in CONTENT_COLUMNS:
+            bad = undecided(value, NO_CONTENT)
+        elif column == "対応":
+            bad = undecided_action(value)
+        else:
+            bad = undecided(value) or any(
+                UNDECIDED_SENTENCE.match(MARKUP.sub("", part).strip()) for part in without_notes(value).split("。") if part.strip())
+        if bad:
             self.ng(index, f"{where}が「{value}」です。確認先と期限を決めて記入する")
+        return bad
 
     def check_owner_columns(self, title, start, end):
-        """章の中のすべての表で、担当や管理者の列を見る。必須の列の空欄は check_required_table が出す。"""
+        """必須の列を1つも持たない補助の表でも、担当や管理者の列を見る。"""
         required = REQUIRED_TABLES.get(title, ())
-        for _, header, body in self.tables(start, end):
-            complete = bool(required) and set(required) <= set(header)
+        for _, header, body, _ in self.tables(start, end):
+            if any(column in header for column in required):
+                continue
             for i, row in body:
-                padded = row + [""] * (len(header) - len(row))
-                for column, value in zip(header, padded):
+                for column, value in zip(header, row + [""] * (len(header) - len(row))):
                     if column in OWNER_COLUMNS:
-                        if not value and not (complete and column in required):
+                        if not value:
                             self.ng(i, f"{title}の表の「{column}」が空です")
                         self.check_owner(i, value, f"{title}の表の「{column}」")
-                    elif complete and column in required:
-                        self.check_value(i, value, f"{title}の表の「{column}」")
 
     def check_required_table(self, title, start, end):
-        """必須の列と空欄を見る。必須の列がそろう表の行を、書いた順につないで返す。
+        """必須の列、空欄、未定の値を見る。必須の列を1つでも持つ表の行を、書いた順につないで返す。
 
-        「事前」と「当日」のように表を分けてあっても、1つの表として扱う。
+        「事前」と「当日」のように表を分けてあっても、1つの表として扱う。未定の値は空にして、形式の違反を重ねて出さない。
         (最初の表の見出しの行の添字, [(行の添字, 表の中の行番号, {列: 値})]) を返し、行が無ければ None を返す。
         """
         required = REQUIRED_TABLES[title]
-        tables = self.tables(start, end)
-        complete = [table for table in tables if set(required) <= set(table[1])]
-        if not complete:
-            if not tables:
-                self.ng(start, f"章「{title}」に{joined(required)}の列を持つ表がありません")
-                return None
-            best = max(tables, key=lambda table: sum(column in table[1] for column in required))
-            missing = [column for column in required if column not in best[1]]
-            self.ng(best[0], f"章「{title}」の表に必須の列{joined(missing)}がありません")
+        tables = [t for t in self.tables(start, end) if any(column in t.header for column in required)]
+        if not tables:
+            self.ng(start, f"章「{title}」に{joined(required)}の列を持つ表がありません")
             return None
         rows = []
-        for table_line, header, body in complete:
+        for table_line, header, body, _ in tables:
+            missing = [column for column in required if column not in header]
+            if missing:
+                hint = "。補助の表なら、必須の列と違う列名にする" if 2 * len(missing) >= len(required) else ""
+                self.ng(table_line, f"章「{title}」の表に必須の列{joined(missing)}がありません{hint}")
             if not body:
                 self.ng(table_line, f"{title}の表に行がありません")
             for number, (i, values) in enumerate(body, start=1):
-                row = dict(zip(header, values + [""] * (len(header) - len(values))))
+                row = dict.fromkeys(required, "")
+                row.update(zip(header, values))
                 rows.append((i, number, row))
-                for column in required:
-                    if not row[column]:
+                for column in header:
+                    where = f"{title}の表の「{column}」"
+                    if column in required and not row.get(column):
                         self.ng(i, f"{title}の表の{number}行目で「{column}」が空です")
-        return (complete[0][0], rows) if rows else None
+                    elif column in OWNER_COLUMNS:
+                        if not row.get(column):
+                            self.ng(i, f"{where}が空です")
+                        else:
+                            self.check_owner(i, row[column], where)
+                    elif column in required and column not in ENUM_COLUMNS:
+                        if self.check_value(i, row[column], where, column):
+                            row[column] = ""
+        return (tables[0].line, rows) if rows else None
 
     def check_ids(self, title, table):
         """ID の形式と重複を見る。"""
@@ -391,6 +702,7 @@ class SystemTestPlan:
         pattern = re.compile(rf"^{prefix}-[0-9]{{3}}$")
         for i, _, row in table[1]:
             value = row[id_column]
+            self.own_ids.setdefault(i, set()).update(ids_in(value))
             if not value or PLACEHOLDER.search(value):
                 continue
             if not pattern.fullmatch(value):
@@ -422,14 +734,48 @@ class SystemTestPlan:
             if start is not None and end is not None and start > end:
                 self.ng(i, f"スケジュールの表の{number}行目は開始日「{start_value}」が終了日「{end_value}」より後です")
 
-    def dependency_items(self, token):
-        """依存関係の1項目を、検査する単位へ展開する。DAT-001 から DAT-004 のような範囲は個々の ID にする。"""
-        match = DEPENDENCY_ID_RANGE.fullmatch(token)
-        if match and (match.group(3) is None or match.group(3) == match.group(1)):
-            first, last = int(match.group(2)), int(match.group(4))
-            if first <= last:
-                return [f"{match.group(1)}-{number:03d}" for number in range(first, last + 1)]
-        return [token]
+    @staticmethod
+    def process_names(part, processes):
+        """依存関係の1項目が指す工程名を返す。「A完了後」と「A と B」も、表の工程名であれば読む。"""
+        def match(text):
+            text = text.strip()
+            return text if text in processes else COMPLETION.sub("", text).strip()
+
+        if match(part) in processes:
+            return [match(part)]
+        for separator in (r"[ \t]*(?:と|および|及び)[ \t]*", r"[ \t]*[/+&][ \t]*", r"[ \t]*・[ \t]*"):
+            names = [match(name) for name in re.split(separator, part) if name.strip()]
+            if len(names) > 1 and all(name in processes for name in names):
+                return names
+        return []
+
+    def dependencies(self, value, own, table, processes):
+        """依存関係の欄を (工程名の一覧, ID の一覧, 表に無い工程名の一覧) に分ける。"""
+        names, ids, unknown = [], [], []
+        for part in (part.strip() for part in DEPENDENCY_SEPARATOR.split(without_notes(value)) if part.strip()):
+            found = self.process_names(part, processes)
+            if found:
+                names += found
+                continue
+            whole = COMPLETION.sub("", part).strip()
+            order = [row["工程"] for _, _, row in table[1] if row["工程"]]
+            if ALL_TEST_PROCESSES.fullmatch(whole):
+                names += [name for name in order if name != own and self.is_test_process(name)]
+            elif ALL_PROCESSES.fullmatch(whole):
+                names += order[:order.index(own)] if own in order else order
+            elif ids_in(part):
+                rest = ID_LISTED.sub(" ", ID_RANGE.sub(" ", part))
+                rest = re.sub(r"環境|(?:テスト)?データ|と|および|及び|[・/+&]", " ", ID_TOKEN.sub(" ", rest))
+                # 「ENV-003 の一部」のような説明文は、日付を見ない
+                if not COMPLETION.sub("", rest).strip():
+                    ids += sorted(ids_in(part))
+            elif PROCESS_LIKE.fullmatch(whole):
+                unknown.append(whole)
+        return list(dict.fromkeys(names)), list(dict.fromkeys(ids)), unknown
+
+    @staticmethod
+    def is_test_process(name):
+        return TEST_PROCESS.search(name) is not None and not NOT_TEST_PROCESS.search(name)
 
     def id_dates(self, table, id_column, date_column):
         """表の ID と、読めた準備日または利用日を返す。重複や形式の違反は check_ids と check_date_column が出す。"""
@@ -452,7 +798,8 @@ class SystemTestPlan:
     def check_schedule_dependencies(self, table, environment_table, data_table):
         """依存関係のうち、工程名または ENV/DAT の ID と一致する項目の日付の前後関係を見る。
 
-        「○○の一部完了後」のような説明文は工程名と一致しないため検査しない。
+        「すべてのテスト工程」は、表の中のテストの工程の全部とみなす。工程名の形なのに表に無い項目は、書き誤りとして出す。
+        「○○の一部のケース完了後」のような説明文は工程名と一致しないため検査しない。
         依存関係に書かなかった前提や、日程が実現可能かどうかは検査できない。
         """
         processes = {}
@@ -466,38 +813,50 @@ class SystemTestPlan:
         for i, number, row in table[1]:
             dependency = row["依存関係"]
             start_value = row["開始日"]
-            if not dependency or PLACEHOLDER.search(dependency) or PLACEHOLDER.search(start_value):
+            if PLACEHOLDER.search(dependency) or PLACEHOLDER.search(start_value):
                 continue
             start = parse_date(start_value)
             if start is None:
                 continue
             process = row["工程"] or f"{number}行目"
-            for token in (part.strip() for part in DEPENDENCY_SEPARATOR.split(dependency) if part.strip()):
-                for item in self.dependency_items(token):
-                    if item in processes:
-                        if item == row["工程"]:
-                            self.ng(i, f"スケジュールの表の{number}行目「{process}」が自分自身に依存しています。依存関係を修正する")
-                            continue
-                        _, _, dependency_row = processes[item]
-                        end_value = dependency_row["終了日"]
-                        end = parse_date(end_value) if end_value and not PLACEHOLDER.search(end_value) else None
-                        if end is not None and start <= end:
-                            self.ng(i, f"スケジュールの表の{number}行目「{process}」の開始日「{start_value}」が、"
-                                       f"依存する工程「{item}」の終了日「{end_value}」より後ではありません。依存関係か日程を修正する")
-                        continue
-                    if not DEPENDENCY_ID.fullmatch(item):
-                        continue
-                    if item.startswith("ENV"):
-                        kind, ids, dates, date_name = "環境", environment_ids, environment_dates, "準備完了日"
-                    else:
-                        kind, ids, dates, date_name = "テストデータ", data_ids, data_dates, "利用開始日"
-                    if ids and item not in ids:
-                        self.ng(i, f"スケジュールの表の{number}行目の依存関係「{item}」に対応する{kind}の行がありません")
-                    elif item in dates:
-                        ready, ready_value = dates[item]
-                        if ready > start:
-                            self.ng(i, f"スケジュールの表の{number}行目「{process}」の開始日「{start_value}」が、"
-                                       f"依存する{kind}「{item}」の{date_name}「{ready_value}」以降ではありません。依存関係か日程を修正する")
+            names, ids, unknown = self.dependencies(dependency, row["工程"], table, processes)
+            for name in unknown:
+                self.ng(i, f"スケジュールの表の{number}行目の依存関係「{name}」が、表の工程名にありません。工程名どおりに書く。"
+                           "この計画の外の前提は「結合テスト完了報告書」のように成果物の名前で書く")
+            for item in names:
+                if item == row["工程"]:
+                    self.ng(i, f"スケジュールの表の{number}行目「{process}」が自分自身に依存しています。依存関係を修正する")
+                    continue
+                self.check_after(i, number, row, item, processes[item][2], "依存する工程")
+            for item in ids:
+                if item.startswith("ENV-"):
+                    kind, defined, dates, date_name = "環境", environment_ids, environment_dates, "準備完了日"
+                elif item.startswith("DAT-"):
+                    kind, defined, dates, date_name = "テストデータ", data_ids, data_dates, "利用開始日"
+                else:
+                    continue
+                if defined and item not in defined:
+                    self.ng(i, f"スケジュールの表の{number}行目の依存関係「{item}」に対応する{kind}の行がありません")
+                    self.reported.add((i, item))
+                elif item in dates:
+                    ready, ready_value = dates[item]
+                    if ready > start:
+                        self.ng(i, f"スケジュールの表の{number}行目「{process}」の開始日「{start_value}」が、"
+                                   f"依存する{kind}「{item}」の{date_name}「{ready_value}」以降ではありません。依存関係か日程を修正する")
+            # 依存関係の書き方にかかわらず、退場判定は、表のテストの工程が全部終わってから始める
+            if EXIT_PROCESS.search(row["工程"]):
+                for name, (_, _, other) in processes.items():
+                    if name not in names and self.is_test_process(name):
+                        self.check_after(i, number, row, name, other, "先に終えるテストの工程")
+
+    def check_after(self, index, number, row, name, other, relation):
+        """工程の開始日が、先に終える工程の終了日より後か。"""
+        start_value, end_value = row["開始日"], other["終了日"]
+        start, end = parse_date(start_value), parse_date(end_value)
+        if start is not None and end is not None and start <= end:
+            process = row["工程"] or f"{number}行目"
+            self.ng(index, f"スケジュールの表の{number}行目「{process}」の開始日「{start_value}」が、"
+                           f"{relation}「{name}」の終了日「{end_value}」より後ではありません。依存関係か日程を修正する")
 
     def check_schedule_period(self, table, period):
         """テスト期間を、準備工程を含むスケジュール全体の最初の開始日と最後の終了日へ照合する。"""
@@ -534,9 +893,10 @@ class SystemTestPlan:
             elif kind and not PLACEHOLDER.search(kind):
                 self.ng(i, f"入退場基準「{criterion_id}」の区分「{kind}」は「入場」または「退場」と書く")
             criterion = row["基準"]
-            if criterion and not PLACEHOLDER.search(criterion) and not QUANTIFIED.search(criterion):
-                self.ng(i, f"入退場基準「{criterion_id}」の基準「{criterion}」に数値と単位または件数がありません。"
-                           "完了率、件数、未解決障害数などで書く")
+            if criterion and not PLACEHOLDER.search(criterion):
+                problem = criterion_problem(criterion)
+                if problem:
+                    self.ng(i, f"入退場基準「{criterion_id}」の基準「{criterion}」{problem}")
         if table[1]:
             if "入場" not in kinds:
                 self.ng(table[0], "入退場基準に区分「入場」の行がありません")
@@ -548,13 +908,34 @@ class SystemTestPlan:
 
         総数を使う基準があるときは、各種別の「完了の確認」に `テストケース N 件` を書くか、
         全体計画の総数へ含めないことを明記させる。件数は「完了の確認」だけから読み、
-        実施内容と完了の確認へ同じ件数を書いても二重に数えない。
+        実施内容と完了の確認へ同じ件数を書いても二重に数えない。測定方法に種別ごとの内訳があれば、それも照合する。
+        「TT-001 のテストケース 180 件」のように種別を1つ以上指した基準は、その種別の件数の合計と比べる。
         """
+        counts = {row["種別ID"]: test_case_count(row["完了の確認"]) for _, _, row in types_table[1] if row["種別ID"]}
         totals = []
         for i, number, row in criteria_table[1]:
             criterion_id = row["基準ID"] or f"{number}行目"
-            for match in TEST_CASE_TOTAL.finditer(row["基準"]):
-                totals.append((i, criterion_id, int(match.group(1).replace(",", ""))))
+            criterion = row["基準"]
+            total = test_case_count(criterion)
+            if total is None or PLACEHOLDER.search(criterion):
+                continue
+            scope = sorted(op for op in ids_in(criterion) if op.startswith("TT-"))
+            if not scope and any(CASE_PART.search(criterion[max(0, m.start() - 12):m.end()]) for m in TEST_CASES.finditer(criterion)):
+                continue
+            if scope:
+                known = [counts.get(op) for op in scope]
+                if None not in known and sum(known) != total:
+                    self.ng(i, f"入退場基準「{criterion_id}」のテストケース {total} 件と、"
+                               f"テスト種別表の{joined(scope)}の {sum(known)} 件が一致しません。内訳または総数を修正する")
+                continue
+            totals.append((i, criterion_id, total))
+            parts = [(op, int(count.replace(",", ""))) for op, count in BREAKDOWN.findall(row["測定方法"])]
+            for op, count in parts:
+                if counts.get(op) is not None and counts[op] != count:
+                    self.ng(i, f"入退場基準「{criterion_id}」の測定方法の内訳「{op} {count} 件」が、テスト種別表の {counts[op]} 件と一致しません")
+            if parts and sum(count for _, count in parts) != total:
+                self.ng(i, f"入退場基準「{criterion_id}」の計画したテストケース {total} 件と、"
+                           f"測定方法の内訳の合計 {sum(count for _, count in parts)} 件が一致しません。内訳または総数を修正する")
         if not totals:
             return
 
@@ -562,10 +943,12 @@ class SystemTestPlan:
         unaccounted = []
         for i, number, row in types_table[1]:
             type_id = row["種別ID"] or f"{number}行目"
-            counts = TEST_CASE_COUNT.findall(row["完了の確認"])
-            if counts:
-                counted_total += int(counts[0].replace(",", ""))
-            elif not any(TEST_CASE_EXCLUDED.search(value) for value in row.values()):
+            count = test_case_count(row["完了の確認"])
+            if any(TEST_CASE_EXCLUDED.search(value) for value in row.values()):
+                continue
+            if count is not None:
+                counted_total += count
+            else:
                 unaccounted.append((i, type_id))
 
         for i, type_id in unaccounted:
@@ -579,12 +962,28 @@ class SystemTestPlan:
                            f"テスト種別表の合計 {counted_total} 件が一致しません。内訳または総数を修正する")
 
     def check_incidents(self, table):
+        seen = {}
         for i, number, row in table[1]:
             severity = row["重大度"] or f"{number}行目"
+            if row["重大度"] and not PLACEHOLDER.search(severity):
+                key = re.sub(r"^重大度|\s", "", severity)
+                if key in seen:
+                    self.ng(i, f"重大度「{severity}」が重複しています (最初は{seen[key] + 1}行目)")
+                seen.setdefault(key, i)
             for column in ("初動連絡", "対応期限"):
                 value = row[column]
-                if value and not PLACEHOLDER.search(value) and not TIME_QUANTITY.search(value):
-                    self.ng(i, f"障害管理の重大度「{severity}」の「{column}」「{value}」に時間または営業日の数値がありません")
+                if not value or PLACEHOLDER.search(value):
+                    continue
+                where = f"障害管理の重大度「{severity}」の「{column}」「{value}」"
+                found = [(Decimal(m.group(1).replace(",", "")), LATE.match(value, m.end())) for m in DURATION.finditer(value)]
+                if any(amount == 0 for amount, _ in found):
+                    self.ng(i, f"{where}の時間が 0 です。守れる長さの期限を書く")
+                elif any(not late for _, late in found) or NAMED_DEADLINE.search(value):
+                    continue
+                elif found:
+                    self.ng(i, f"{where}では、いつまでに行うか分かりません。「24 時間以内」のように上限で書く")
+                else:
+                    self.ng(i, f"{where}に時間または営業日の数値がありません")
 
     def check_risks(self, table):
         for i, number, row in table[1]:
@@ -594,27 +993,35 @@ class SystemTestPlan:
                 self.ng(i, f"リスク「{risk_id}」の状態「{state}」は{joined(RISK_STATES)}のどれかで書く")
 
     def labeled(self, start, end, label):
-        """章の中の「見出し語: 中身」の行を探し、(行の添字, 同じ行の中身, 次の箇条書き) を返す。"""
+        """章の中の「見出し語: 中身」の行を探し、(行の添字, 同じ行の中身, 続く行か箇条書き) を返す。
+
+        「- **障害票の置き場**: 中身」のように、箇条書きや太字で書いた見出し語も読む。
+        """
+        labels = [name for names in REQUIRED_LABELS.values() for name in names]
+
+        def content(i, names):
+            pattern = "|".join(map(re.escape, names))
+            m = re.match(rf"(?:{pattern}) ?: ?(.*)$", normalized(LIST_ITEM.sub("", self.lines[i], count=1)))
+            return m.group(1).strip() if m else None
+
         for i in range(start + 1, end):
-            if self.in_code[i]:
+            value = None if self.in_code[i] else content(i, (label,))
+            if value is None:
                 continue
-            s = self.lines[i].strip()
-            if not s.startswith(label):
-                continue
-            rest = s[len(label):]
-            if not rest or rest[0] not in ":：":
-                continue
-            value = rest[1:].strip()
             items = []
-            j = i + 1
-            while j < end and not self.in_code[j] and not self.lines[j].strip():
-                j += 1
-            while j < end and not self.in_code[j] and LIST_ITEM.match(self.lines[j]):
-                item = LIST_ITEM.sub("", self.lines[j], count=1).strip()
-                if item:
-                    items.append(item)
-                j += 1
-            return i, value, items
+            blank = False
+            for j in range(i + 1, end):
+                line = self.lines[j]
+                if not line.strip():
+                    blank = True
+                    continue
+                item = LIST_ITEM.match(line)
+                if (self.in_code[j] or line.strip().startswith("|") or HEADING.match(line) or QUOTE.match(line)
+                        or content(j, labels) is not None or (blank and not item)):
+                    break
+                items.append(normalized(LIST_ITEM.sub("", line, count=1)))
+                blank = False
+            return i, value, [item for item in items if item]
         return None
 
     def check_labels(self, title, start, end):
@@ -635,15 +1042,55 @@ class SystemTestPlan:
                 self.check_value(i, content, f"「{label}」")
 
     def risk_is_none(self, start, end):
-        """リスク章が「なし」だけか。"""
+        """リスク章が「なし」「特になし (理由)」と、その説明だけか。表があるときは、表を検査する。"""
         contents = []
         for i in range(start + 1, end):
             if self.in_code[i] or QUOTE.match(self.lines[i]):
                 continue
             s = self.lines[i].strip()
+            if s.startswith("|"):
+                return False
             if s and not HEADING.match(s):
-                contents.append(s)
-        return len(contents) == 1 and contents[0].rstrip("。") in ("なし", "無し")
+                contents.append(normalized(LIST_ITEM.sub("", s, count=1)))
+        return bool(contents) and NONE_SECTION.match(contents[0]) is not None and not undecided(contents[0], re.compile(UNDECIDED_NOTE))
+
+    def check_references(self, tables, found):
+        """文書の全体で参照した ID が表にあるか。定義の行では、その行の ID だけを除いて見る。"""
+        defined = {}
+        for prefix, title in ID_TITLES.items():
+            table = tables.get(title)
+            # 章や表が無いときは、その違反だけを出す。リスクが「なし」のときは、どの RSK も参照切れになる
+            if table is None and not (title == "リスク" and title in found and title not in tables):
+                continue
+            column = next(c for c in REQUIRED_TABLES[title] if c in ID_FORMATS)
+            defined[prefix] = {row[column] for _, _, row in table[1]} if table else set()
+            # 空行で途切れた表の ID。途切れたことは表の形の検査で出すため、参照切れを重ねて出さない
+            for broken in self.all_tables:
+                if not broken.headed and found[title][0] < broken.line < found[title][1]:
+                    defined[prefix].update(broken.header[:1] + [values[0] for _, values in broken.rows])
+                    self.own_ids.update({i: ids_in(values[0]) for i, values in broken.rows})
+        for i, line in enumerate(self.lines):
+            if self.in_code[i]:
+                continue
+            text = normalized(line)
+            for written, _, first, last in id_ranges(text):
+                if first > last:
+                    self.ng(i, f"ID の範囲「{written}」の始まりが、終わりより後の番号です")
+            for name in sorted(ids_in(text) - self.own_ids.get(i, set())):
+                prefix = name.split("-")[0]
+                if prefix in defined and name not in defined[prefix] and (i, name) not in self.reported:
+                    self.ng(i, f"参照した ID「{name}」が、章「{ID_TITLES[prefix]}」の表にありません")
+
+    def check_scope_coverage(self, scope_table, types_table):
+        """どのテスト種別からも参照しない範囲ID を出す。"""
+        texts = [value for _, _, row in types_table[1] for value in row.values()]
+        if any(PLACEHOLDER.search(text) or ALL_SCOPES.search(text) for text in texts):
+            return
+        used = set().union(*map(ids_in, texts))
+        for i, _, row in scope_table[1]:
+            name = row["範囲ID"]
+            if re.fullmatch(r"TR-[0-9]{3}", name) and name not in used:
+                self.ng(i, f"範囲ID「{name}」を、どのテスト種別も参照していません。テスト種別の表の実施内容に書く")
 
     def check_wording(self):
         quoted_before = False
@@ -661,6 +1108,7 @@ class SystemTestPlan:
 
     def run(self):
         found = self.check_structure()
+        self.check_table_shapes()
         test_period = self.check_metadata()
         tables = {}
         for title in REQUIRED_TABLES:
@@ -675,6 +1123,8 @@ class SystemTestPlan:
             if table is None:
                 continue
             self.check_ids(title, table)
+        if tables.get("テスト範囲") is not None and tables.get("テスト種別") is not None:
+            self.check_scope_coverage(tables["テスト範囲"], tables["テスト種別"])
         if tables.get("環境") is not None:
             self.check_date_column("環境", tables["環境"], "準備完了日", "2026-07-31")
         if tables.get("テストデータ") is not None:
@@ -695,6 +1145,7 @@ class SystemTestPlan:
             self.check_labels("障害管理", *found["障害管理"])
             if tables.get("障害管理") is not None:
                 self.check_incidents(tables["障害管理"])
+        self.check_references(tables, found)
         self.check_wording()
         return sorted(self.problems, key=lambda p: -1 if p[0] is None else p[0])
 

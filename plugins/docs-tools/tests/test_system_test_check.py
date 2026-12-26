@@ -146,6 +146,7 @@ def test_bad_example_fails():
         "最終更新日「2026年7月10日」が 2026-07-10 の形式 (YYYY-MM-DD) の実在する日付ではありません",
         "未記入の印「TODO」が残っています",
         "章「テスト範囲」の表に必須の列「根拠」がありません",
+        "範囲ID「TR-001」を、どのテスト種別も参照していません。テスト種別の表の実施内容に書く",
         "環境の表の1行目で「本番との差異」が空です",
         "環境の表の「管理者」が「-」です。役割かチーム名を書く",
         "未記入の印「<連絡先>」が残っています",
@@ -421,6 +422,313 @@ def test_section_order_fails(tmp_path):
     assert any(m.startswith("必須の章の順が違います。テスト範囲、対象外範囲") for m in messages), output
 
 
+# ---- ここから、書き方の違いによる見逃しと誤検出の検査。数が多いため、同じプロセスで検査する ----
+
+MODULE = load_module()
+
+
+def check(tmp_path, text):
+    path = tmp_path / "system-test-plan.md"
+    path.write_text(text, encoding="utf-8")
+    return [message for _, message in MODULE.SystemTestPlan(path).run()]
+
+
+def with_cell(start, column, value, text=None):
+    """start で始まる、ただ1つの行の column 番目 (0 から) のセルを書き換える。"""
+    lines = (text or sample_text()).split("\n")
+    found = [i for i, line in enumerate(lines) if line.startswith(start)]
+    assert len(found) == 1, f"「{start}」で始まる行が1つだけあるはず: {found}"
+    row = [cell.strip() for cell in lines[found[0]].strip().strip("|").split("|")]
+    row[column] = value
+    lines[found[0]] = "| " + " | ".join(row) + " |"
+    return "\n".join(lines)
+
+
+def with_line(line):
+    return sample_with("## 対象外範囲\n", f"{line}\n\n## 対象外範囲\n")
+
+
+def with_label(line):
+    return re.sub(r"^障害票の置き場:.*$", lambda _: line, sample_text(), flags=re.MULTILINE)
+
+
+def with_risks(body):
+    return sample_text().split("## リスク\n")[0] + f"## リスク\n\n{body}\n"
+
+
+# 表の形
+
+def test_table_broken_by_blank_line_fails(tmp_path):
+    messages = check(tmp_path, sample_with("| TR-005 |", "\n| TR-005 |"))
+    assert messages == ["表に、見出しの行と区切りの行 (|---|) がありません。表の途中の空行を消すか、分けた表にも見出しを書く"]
+
+
+def test_table_without_separator_fails(tmp_path):
+    messages = check(tmp_path, sample_with("| 環境ID | 用途 | 構成 | 本番との差異 | 準備完了日 | 管理者 |\n|---|---|---|---|---|---|\n",
+                                           "| 環境ID | 用途 | 構成 | 本番との差異 | 準備完了日 | 管理者 |\n"))
+    assert any(m.startswith("表に、見出しの行と区切りの行 (|---|) がありません") for m in messages), messages
+
+
+@pytest.mark.parametrize("name, table, missing", [
+    ("テスト範囲", "| 範囲ID | 機能・対象 |\n|---|---|\n| TR-001 | 追加の機能 |", "「テスト観点」、「優先度」、「根拠」"),
+    ("環境", "| 環境ID | 用途 | 構成 | 本番との差異 | 管理者 |\n|---|---|---|---|---|\n| ENV-004 | 予備 | 1 台 | なし | 基盤チーム |", "「準備完了日」"),
+    ("入退場基準", "| 区分 | 基準 |\n|---|---|\n| 退場 | 合格率が 95% 以上 |", "「基準ID」、「測定方法」、「判定者」"),
+    ("リスク", "| 内容 | 影響 |\n|---|---|\n| 遅れ | 延期 |", "「番号」、「対応」、「期限」、「状態」"),
+])
+def test_split_table_with_missing_columns_fails(tmp_path, name, table, missing):
+    text = sample_text()
+    match = section_of(text, name)
+    text = text[:match.end()].rstrip("\n") + f"\n\n{table}\n\n" + text[match.end():]
+    messages = check(tmp_path, text)
+    assert any(m.startswith(f"章「{name}」の表に必須の列{missing}がありません") for m in messages), messages
+
+
+def test_table_without_required_columns_is_auxiliary(tmp_path):
+    assert check(tmp_path, with_line("| 記号 | 読み方 |\n|---|---|\n| R2 |  |")) == []
+
+
+def test_row_with_too_many_cells_fails(tmp_path):
+    text = sample_with("| 中 | セキュリティ要件 SEC-002、SEC-004 |", "| 中 | セキュリティ要件 | SEC-002 |")
+    assert check(tmp_path, text) == ["表の行のセルが見出しの列より多くあります。セルの中の | は \\| と書く"]
+
+
+# 未定の値
+
+UNDECIDED = [
+    "未定", "**未定**", "`未定`", "【未定】", "「未定」", "（未定）", "未定（後日決定）", "未定です", "tbd", "Todo", "Ｎ/Ａ", "N/A", "n/a",
+    "協議中", "調整中", "要確認", "該当なし", "なし", "-", "—", "ー", "- (後で決める)", "— 後で決める", "後日決定", "後で決める",
+]
+
+
+@pytest.mark.parametrize("value", UNDECIDED)
+def test_undecided_values_fail_in_required_fields(tmp_path, value):
+    for start, column in (
+        ("| 計画名 |", 1), ("| 対象システム |", 1), ("| テスト責任者 | 品質", 1), ("| TR-001 |", 4), ("| TT-001 |", 2), ("| ENV-001 |", 5),
+        ("| CR-001 |", 3), ("| 運用担当 |", 3), ("| RSK-001 |", 1), ("| RSK-001 |", 3),
+    ):
+        messages = check(tmp_path, with_cell(start, column, value))
+        assert len(messages) == 1 and "」が「" in messages[0], (start, column, messages)
+
+
+@pytest.mark.parametrize("start, column, value", [
+    ("| TT-001 |", 3, "TR-001、TR-002、TR-005 を実行する。詳細は後日決定する"), ("| ENV-001 |", 3, "データ量は未定"),
+    ("| ENV-001 |", 5, "基盤チーム（担当者未定）"), ("| ENV-002 |", 3, "-"),
+])
+def test_undecided_part_of_value_fails(tmp_path, start, column, value):
+    assert len(check(tmp_path, with_cell(start, column, value))) == 1
+
+
+@pytest.mark.parametrize("start, column, value", [
+    ("| RSK-001 |", 1, "連携先のリリース日が未定"), ("| RSK-001 |", 2, "結合の開始日が未定になる"), ("| RSK-001 |", 3, "確認中。連携先へ確認する"),
+    ("| 販売分析レポート |", 1, "要件が未定"), ("| TR-001 |", 2, "注文状態 (確認中、出荷済み) の遷移"), ("| TR-001 |", 2, "(確認中、出荷済み) の遷移"),
+    ("| TR-001 |", 2, "確認中、出荷済み、取消の表示"), ("| TR-001 |", 2, "未定義の値の入力"), ("| TR-001 |", 2, "-1 と 0 の境界値"),
+    ("| ENV-002 |", 3, "なし"), ("| ENV-002 |", 3, "なし (構成もデータ量も同じ)"), ("| DAT-001 |", 4, "なし"),
+])
+def test_values_that_only_look_undecided_pass(tmp_path, start, column, value):
+    assert check(tmp_path, with_cell(start, column, value)) == []
+
+
+# ID の参照
+
+@pytest.mark.parametrize("line, missing", [
+    ("ENV-001 と ENV-099 を使う。", ["ENV-099"]), ("`CR-099` を見る。", ["CR-099"]), ("**RSK-009** を見る。", ["RSK-009"]),
+    ("ENV-99 を使う。", ["ENV-99"]), ("ENV-1 を使う。", ["ENV-1"]), ("TR-005〜TR-008 の結果。", ["TR-007", "TR-008"]),
+    ("TR-005～008 の結果。", ["TR-007", "TR-008"]), ("TR-005-TR-007 の結果。", ["TR-007"]), ("DAT-003 から DAT-005 まで。", ["DAT-005"]),
+    ("TT-001・TT-009", ["TT-009"]), ("CR-007/CR-008", ["CR-008"]), ("TR-001・009 の結果。", ["TR-009"]),
+])
+def test_unknown_id_anywhere_fails(tmp_path, line, missing):
+    messages = check(tmp_path, with_line(line))
+    assert [re.match(r"参照した ID「([^」]+)」が、章「", m).group(1) for m in messages] == missing
+
+
+def test_unknown_id_in_definition_row_fails(tmp_path):
+    assert check(tmp_path, with_cell("| CR-001 |", 2, "環境 ENV-001 と ENV-009 の準備完了率が 100%")) == [
+        "参照した ID「ENV-009」が、章「環境」の表にありません"]
+
+
+def test_reversed_id_range_fails(tmp_path):
+    assert check(tmp_path, with_line("DAT-004 から DAT-001 まで。")) == ["ID の範囲「DAT-004 から DAT-001」の始まりが、終わりより後の番号です"]
+
+
+@pytest.mark.parametrize("line", [
+    "NFR-TR-099 は別の体系。", "変更要求 CR-2026-001 を反映する。", "TR-001〜006 の結果。", "ENV-001 から 200 件を取り込む。", "TT-001 180 件",
+    "TR-001、TR-002/TR-003", "```text\nENV-099\n```",
+])
+def test_known_ids_and_other_systems_pass(tmp_path, line):
+    assert check(tmp_path, with_line(line)) == []
+
+
+def test_scope_without_test_type_fails(tmp_path):
+    text = with_cell("| TT-002 |", 3, "TR-001 から TR-003 を営業、事務、管理者の 3 役割で確認する")
+    assert check(tmp_path, text) == ["範囲ID「TR-006」を、どのテスト種別も参照していません。テスト種別の表の実施内容に書く"]
+    assert check(tmp_path, with_cell("| TT-002 |", 3, "すべての範囲を 3 役割で確認する")) == []
+
+
+def test_reference_to_risk_fails_when_risks_are_none(tmp_path):
+    text = with_risks("なし").replace("## 対象外範囲\n", "RSK-001 を参照する。\n\n## 対象外範囲\n", 1)
+    assert check(tmp_path, text) == ["参照した ID「RSK-001」が、章「リスク」の表にありません"]
+
+
+# 入退場基準
+
+@pytest.mark.parametrize("value", [
+    "合格率が 95% 以下", "合格率 95% 未満", "合格率が 150% 以上", "実行率が 0% 以上", "準備完了率が 0%", "合格率が 95%", "完了率が 100% 以下", "失敗率が 5% 以上",
+    "未解決障害が 5 件以上", "重大度1の未解決障害が 0 件以上", "未解決障害が 0 件未満", "重大度1・2 の未解決障害が 3 件", "重大度1の障害が 2 件を超える",
+    "未解決障害数が 5 以上", "5 件以上", "100%", "なし（0 件）", "なし", "担当者 2 名が問題ないと判断", "担当者２名が十分と判断", "1 週間問題がないこと",
+    "重大度 1 の確認", "テストが完了していること", "ENV-001 の準備",
+])
+def test_loose_or_reversed_criteria_fail(tmp_path, value):
+    messages = check(tmp_path, with_cell("| CR-005 |", 2, value))
+    assert len(messages) == 1 and messages[0].startswith("入退場基準"), messages
+
+
+@pytest.mark.parametrize("value", [
+    "重大度1・2 の未解決障害がゼロ", "重大度1の障害数が 0", "重大度1の未解決障害が ０ 件", "重大度1の未解決障害がない", "重大度3の未解決障害が 5 件以下",
+    "重大度3の未解決障害が３件以内", "未解決障害 ≦ 3 件", "未解決障害が 5 件を超えない", "重大度1の未解決障害が 0 件、重大度2が 3 件以下",
+    "未解決障害が 0 件で、合格率が 98% 以上", "重大度1の未解決障害が 5 件以上の場合は退場できない", "合格率が 95% 以上", "合格率 ≧ 95%",
+    "合格率 95 パーセント以上", "合格率が 95% を下回らない", "エラー率が 1% 以下", "全 12 画面の確認が終わっている", "2 週間続けて重大度1の障害が発生しない",
+    "レビュー指摘の残りが 3 項目以内", "障害票 20 件の確認完了率が 100%", "障害 20 件がすべて解決している", "テスト要員 4 名の確保が終わっている",
+    "事業部門の承認者 2 名が承認している",
+])
+def test_quantified_criteria_pass(tmp_path, value):
+    assert check(tmp_path, with_cell("| CR-005 |", 2, value)) == []
+
+
+@pytest.mark.parametrize("old, new", [
+    ("計画したテストケース 180 件の実行結果", "正常系テストケース 100 件、異常系テストケース 80 件の実行結果"),
+    ("計画したテストケース 180 件の実行結果", "テストケース 180 件 (正常系 100 件、異常系 80 件) の実行結果"),
+    ("計画したテストケース 180 件の実行結果", "180 件のテストケースの実行結果"),
+    ("計画したテストケース 240 件の実行率", "全 240 件のテストケースの実行率"),
+])
+def test_test_case_count_notations_pass(tmp_path, old, new):
+    assert check(tmp_path, sample_with(old, new)) == []
+
+
+@pytest.mark.parametrize("old, new, expected", [
+    ("計画したテストケース 180 件の実行結果", "正常系テストケース 100 件、異常系テストケース 70 件の実行結果", "テスト種別表の合計 230 件が一致しません"),
+    ("計画したテストケース 240 件の実行率", "テストケース総数 250 件の実行率", "テスト種別表の合計 240 件が一致しません"),
+    ("計画したテストケース 240 件の実行率", "全 250 件のテストケースの実行率", "測定方法の内訳の合計 240 件が一致しません"),
+    ("TT-002 36 件 +", "TT-002 30 件 +", "測定方法の内訳「TT-002 30 件」が、テスト種別表の 36 件と一致しません"),
+])
+def test_test_case_count_mismatches_fail(tmp_path, old, new, expected):
+    messages = check(tmp_path, sample_with(old, new))
+    assert any(expected in m for m in messages), messages
+
+
+def test_criterion_for_one_test_type_is_compared_with_that_type(tmp_path):
+    assert check(tmp_path, with_cell("| CR-006 |", 2, "TT-001 のテストケース 180 件の合格率が 95% 以上")) == []
+    messages = check(tmp_path, with_cell("| CR-006 |", 2, "TT-001 のテストケース 170 件の合格率が 95% 以上"))
+    assert len(messages) == 1 and "テスト種別表の「TT-001」の 180 件が一致しません" in messages[0]
+
+
+# 障害管理
+
+@pytest.mark.parametrize("value", ["0 分以内に連絡", "０ 分以内", "24 時間以降", "24 時間以上", "2 日後に連絡", "できるだけ早く"])
+def test_loose_incident_deadlines_fail(tmp_path, value):
+    for column in (2, 3):
+        messages = check(tmp_path, with_cell("| 1 | 業務が停止", column, value))
+        assert len(messages) == 1 and messages[0].startswith("障害管理の重大度「1」の「"), messages
+
+
+@pytest.mark.parametrize("value", [
+    "１５ 分以内", "当日中", "翌営業日中に連絡", "2 週間以内", "検出後 30 分以内", "15 分以内に連絡し、1 時間後に再報告", "0.5 時間以内", "翌営業日 10 時まで",
+])
+def test_incident_deadline_notations_pass(tmp_path, value):
+    for column in (2, 3):
+        assert check(tmp_path, with_cell("| 1 | 業務が停止", column, value)) == []
+
+
+def test_duplicate_severity_fails(tmp_path):
+    for value in ("1", "重大度 1"):
+        messages = check(tmp_path, with_cell("| 2 | 主要機能", 0, value))
+        assert len(messages) == 1 and f"重大度「{value}」が重複しています (最初は" in messages[0]
+
+
+@pytest.mark.parametrize("line", [
+    "- **障害票の置き場**: 管理表", "**障害票の置き場**：管理表", "**障害票の置き場:** 管理表", "* 障害票の置き場: 管理表", "障害票の置き場:\n\n- 管理表",
+])
+def test_label_notations_pass(tmp_path, line):
+    assert check(tmp_path, with_label(line)) == []
+
+
+def test_empty_or_undecided_bullet_label_fails(tmp_path):
+    text = with_label("- **障害票の置き場**:").replace("\n重大度の判定者:", "\n- 重大度の判定者:", 1)
+    assert check(tmp_path, text) == ["「障害票の置き場」の中身がありません。同じ行か、次の箇条書きに書く"]
+    assert check(tmp_path, with_label("- **障害票の置き場**: 協議中")) == ["「障害票の置き場」が「協議中」です。確認先と期限を決めて記入する"]
+
+
+# スケジュールとリスク
+
+EXIT_ROW = "| 退場判定と残課題整理 |"
+
+
+@pytest.mark.parametrize("value", [
+    "すべてのテスト工程", "全テスト工程の完了後", "すべての工程", "運用・性能関連テスト完了後", "外部連携テストと運用・性能関連テスト", "結合テスト完了報告書",
+    "外部連携テスト (確認中、出荷済み)", "ENV-001 と ENV-003", "なし",
+])
+def test_dependency_notations_pass(tmp_path, value):
+    assert check(tmp_path, with_cell(EXIT_ROW, 5, value)) == []
+
+
+@pytest.mark.parametrize("value", ["すべてのテスト工程", "すべての工程", "外部連携テスト", "なし", "進捗会で確認する"])
+def test_exit_judgement_before_tests_always_fails(tmp_path, value):
+    text = with_cell(EXIT_ROW, 1, "2026-08-01", with_cell(EXIT_ROW, 5, value))
+    messages = check(tmp_path, text)
+    for name in ("機能・画面・権限テスト", "外部連携テスト", "運用・性能関連テスト"):
+        assert len([m for m in messages if f"「{name}」の終了日" in m]) == 1, messages
+
+
+@pytest.mark.parametrize("value, unknown", [("運用テスト", "運用テスト"), ("外部連携テスト、負荷テスト完了後", "負荷テスト")])
+def test_unknown_process_fails(tmp_path, value, unknown):
+    messages = check(tmp_path, with_cell(EXIT_ROW, 5, value))
+    assert len(messages) == 1 and f"の依存関係「{unknown}」が、表の工程名にありません" in messages[0], messages
+
+
+def test_joined_ids_in_dependency_are_compared_with_ready_dates(tmp_path):
+    text = with_cell("| 運用・性能関連テスト |", 5, "外部連携テスト、ENV-002 と ENV-003", with_cell("| ENV-003 |", 4, "2026-08-28"))
+    messages = check(tmp_path, text)
+    assert len(messages) == 1 and "依存する環境「ENV-003」の準備完了日「2026-08-28」以降ではありません" in messages[0]
+
+
+def test_wave_dash_in_test_period_passes(tmp_path):
+    for mark in ("～", " ～ ", "〜"):
+        assert check(tmp_path, with_cell("| テスト期間 |", 1, f"2026-07-27{mark}2026-09-09")) == []
+
+
+@pytest.mark.parametrize("body", [
+    "なし", "特になし（既存システムと同じ構成のため）", "特になし。既存システムと同じ構成のため。", "該当なし (範囲が小さいため)", "- なし", "リスクはありません。",
+])
+def test_no_risk_notations_pass(tmp_path, body):
+    assert check(tmp_path, with_risks(body)) == []
+
+
+def test_undecided_risk_section_fails(tmp_path):
+    for body in ("特になし（未定）", "未定"):
+        assert len(check(tmp_path, with_risks(body))) == 1, body
+
+
+@pytest.mark.parametrize("value", ["未定 " * 1000, "(" * 3000, "TR-001-" * 1000, "テストケース 1 件" * 300, "未解決障害 5 件" * 300, "x" + " " * 3000])
+def test_long_values_finish_quickly(tmp_path, value):
+    """長い値や同じ文字の繰り返しでも、正規表現の後戻りで遅くならない。"""
+    path = tmp_path / "system-test-plan.md"
+    path.write_text(with_cell("| CR-005 |", 2, value, with_cell(EXIT_ROW, 5, value)), encoding="utf-8")
+    assert subprocess.run([sys.executable, str(CHECK), str(path)], capture_output=True, timeout=30).returncode == 1
+
+
+def test_bad_example_matches_readme():
+    """不良例の出力の全文が、README に載せた出力と同じ。"""
+    script = "plugins/docs-tools/skills/system-test-plan/scripts/system-test-check.py"
+    target = "plugins/docs-tools/tests/fixtures/system-test-bad.md"
+    result = subprocess.run(
+        [sys.executable, script, target], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=60,
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+    )
+    readme = (PLUGIN / "README.md").read_text(encoding="utf-8")
+    match = re.search(re.escape(f"python3 {script} \\\n  {target}\n") + r"((?:# .*\n)+)```", readme)
+    assert match, "README に system-test-bad.md の実行例と出力がない"
+    assert match.group(1) == "".join(f"# {line}\n" for line in result.stdout.splitlines())
+
+
 def test_missing_file_returns_2(tmp_path):
     code, _, output = run(tmp_path / "no-such-system-test-plan.md")
     assert code == 2, output
@@ -465,3 +773,5 @@ def test_documentation_makes_skill_discoverable():
     assert "system-test-plan" in manifest["description"]
     assert "system-test-plan" in marketplace_docs["description"]
     assert "system-test" in manifest["keywords"]
+    count = len([p for p in (PLUGIN / "skills").iterdir() if (p / "SKILL.md").is_file()])
+    assert f"Skill {count} 本" in plugin_readme
