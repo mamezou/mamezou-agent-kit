@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <title>利用ガイド</title>
+  <style>
+    body { font-size: 14px; color: #1f2937; background: #ffffff; }
+    h1 { font-size: 20px; }
+    h2 { font-size: 16px; }
+    .meta { font-size: 12px; }
+    .sidebar { border-left: 1px solid #e5e7eb; }
+    .arrow::after {
+      content: "";
+      border-left: 8px solid #1f2937;
+      border-top: 5px solid transparent;
+      border-bottom: 5px solid transparent;
+    }
+    blockquote { border-left: 4px solid #3b82f6; padding-left: 12px; }
+    .card { box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08); }
+    .skeleton { background: linear-gradient(90deg, #eee, transparent); }
+    .dark-pane {
+      background: #0f172a;
+      overflow-y: auto;
+      color-scheme: dark;
+      scrollbar-width: thin;
+    }
+    .tab { border: 2px solid transparent; }
+    .tab:hover { border-color: #94a3b8; }
+  </style>
+</head>
+<body>
+  <nav aria-label="breadcrumb"><a href="/">ホーム</a></nav>
+  <h1>利用ガイド</h1>
+  <div data-live="true">
+    <span class="h-2 w-2 rounded-full bg-emerald-500 animate-pulse"></span>
+    配信中
+  </div>
+  <p>第3条 §3 に基づき取り扱います。コード例: <code>§foo</code></p>
+  <button type="button">変更を保存する</button>
+  <button type="button">キャンセル</button>
+</body>
+</html>

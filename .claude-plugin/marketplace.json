@@ -1,6 +1,6 @@
 {
   "name": "mamezou-agent-kit",
-  "description": "mamezou の AI エージェント向け Skill・エージェント・hook 集(Claude Code marketplace 互換)。クラウド運用の hook、構成図の Skill、PowerPoint スライド設計の Skill、文書作業のエージェントと Skill、仕様駆動開発(SDD)の Skill",
+  "description": "mamezou の AI エージェント向け Skill・エージェント・hook 集(Claude Code marketplace 互換)。クラウド運用の hook、構成図の Skill、PowerPoint スライド設計の Skill、引き算の画面 UI 設計の Skill、文書作業のエージェントと Skill、仕様駆動開発(SDD)の Skill",
   "owner": {
     "name": "mamezou",
     "url": "https://github.com/mamezou"
@@ -22,6 +22,12 @@
       "name": "pptx-design",
       "source": "./plugins/pptx-design",
       "description": "視線を迷わせない PowerPoint スライドとモーションを作るための Skill。変形ズーム、微小距離アニメーション、見せる資料から配る資料への変換、Copilot in PowerPoint 用カスタムスキル出力に対応",
+      "category": "productivity"
+    },
+    {
+      "name": "ui-design",
+      "source": "./plugins/ui-design",
+      "description": "徹底的な引き算で迷わず使える画面 UI を設計・実装・レビューするための Skill。意味のない色線・発光・グラデーション・絵文字アイコン・過剰バッジ・曖昧なボタン文言・根拠のない数字などの AI っぽい装飾を排する検査スクリプト付き",
       "category": "productivity"
     },
     {
