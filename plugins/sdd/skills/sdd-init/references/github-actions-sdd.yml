@@ -1,0 +1,100 @@
+# .github/workflows/sdd-check.yml にコピーして利用する GitHub Actions 設定例
+# 外部パッケージのインストール不要 (Python 3.9+ 標準ライブラリのみでオフライン実行)
+# スキルの配置先 (.agents/skills/ または .claude/skills/) に合わせて SDD_SKILLS_DIR を調整する
+
+name: SDD Spec & Drift Check
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  SDD_SKILLS_DIR: .agents/skills
+
+jobs:
+  sdd-gate:
+    name: Validate Specs, Traceability & Code Drift
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository with full history for git diff
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python (stdlib only)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Ensure origin/main ref is available
+        run: |
+          if ! git rev-parse --verify origin/main >/dev/null 2>&1; then
+            git fetch --no-tags --depth=200 origin main:refs/remotes/origin/main
+          fi
+
+      - name: Run individual document check scripts (*-check.py)
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          import os
+          import subprocess
+          import sys
+
+          skills_dir = Path(os.environ["SDD_SKILLS_DIR"])
+          manifest = json.loads(Path("docs/sdd.json").read_text(encoding="utf-8"))
+          specs = manifest.get("specs") or {}
+
+          def iter_targets(value):
+              if value is None:
+                  return []
+              if isinstance(value, str):
+                  return [value] if value.strip() else []
+              if isinstance(value, list):
+                  return [item for item in value if isinstance(item, str) and item.strip()]
+              return []
+
+          spec_checks = [
+              ("req-writer/scripts/req-check.py", specs.get("requirements")),
+              ("nfr-writer/scripts/nfr-check.py", specs.get("nfr")),
+              ("design-writer/scripts/design-check.py", specs.get("design")),
+              ("data-design-writer/scripts/data-design-check.py", specs.get("data")),
+              ("api-design-writer/scripts/api-design-check.py", specs.get("api")),
+              ("adr-writer/scripts/adr-check.py", specs.get("adrDir")),
+              ("threat-model-writer/scripts/threat-model-check.py", specs.get("threatModel")),
+              ("observability-design/scripts/observability-check.py", specs.get("observability")),
+              ("system-test-plan/scripts/system-test-check.py", specs.get("systemTest")),
+              ("performance-test-plan/scripts/performance-test-check.py", specs.get("performanceTest")),
+              ("cutover-plan/scripts/cutover-check.py", specs.get("cutover")),
+              ("runbook-writer/scripts/runbook-check.py", specs.get("runbook")),
+              ("task-planner/scripts/task-check.py", manifest.get("activeTasks")),
+          ]
+
+          failed = False
+          for rel_script, raw_targets in spec_checks:
+              targets = iter_targets(raw_targets)
+              if not targets:
+                  continue
+              script = skills_dir / rel_script
+              if not script.is_file():
+                  print(f"[SKIP] {script} が見つからないためスキップします", flush=True)
+                  continue
+              for target in targets:
+                  rc = subprocess.call([sys.executable, str(script), target])
+                  if rc != 0:
+                      failed = True
+
+          sys.exit(1 if failed else 0)
+          PY
+
+      - name: Run cross-spec traceability & Spec Drift check
+        run: |
+          python3 "${SDD_SKILLS_DIR}/sdd-check/scripts/sdd-check.py" \
+            docs/sdd.json \
+            --code \
+            --diff origin/main

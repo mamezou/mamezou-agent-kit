@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "system": "備品予約サービス",
+  "tier": "enterprise",
+  "specs": {
+    "requirements": ["requirements/req-booking.md"],
+    "nfr": ["requirements/nfr-booking.md"],
+    "design": ["design/design-booking.md"],
+    "data": ["design/data-design-booking.md"],
+    "api": ["api/api-design-booking.md"],
+    "adrDir": "adr",
+    "threatModel": ["threat-model/threat-model-booking.md"],
+    "observability": ["observability/observability-booking.md"],
+    "systemTest": ["test/system-test-plan-booking.md"],
+    "performanceTest": ["performance/performance-test-booking.md"],
+    "cutover": ["cutover/cutover-booking.md"],
+    "runbook": ["runbook/runbook-booking.md"]
+  },
+  "activeTasks": ["tasks/tasks-booking.md"],
+  "codeSync": {
+    "sourceGlobs": ["src/**/*.py"],
+    "testGlobs": ["tests/**/*.py"],
+    "contractBoundaries": [
+      {
+        "codeGlob": "db/migrations/**",
+        "requiredSpecs": ["design/data-design-booking.md"],
+        "severity": "error"
+      },
+      {
+        "codeGlob": "src/api/**",
+        "requiredSpecs": ["api/api-design-booking.md"],
+        "severity": "error"
+      }
+    ],
+    "generalCodeSeverity": "warn"
+  }
+}

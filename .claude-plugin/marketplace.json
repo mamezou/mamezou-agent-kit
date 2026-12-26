@@ -1,6 +1,6 @@
 {
   "name": "mamezou-agent-kit",
-  "description": "mamezou の AI エージェント向け Skill・エージェント・hook 集(Claude Code marketplace 互換)。クラウド運用の hook、構成図の Skill、PowerPoint スライド設計の Skill、文書作業のエージェントと Skill",
+  "description": "mamezou の AI エージェント向け Skill・エージェント・hook 集(Claude Code marketplace 互換)。クラウド運用の hook、構成図の Skill、PowerPoint スライド設計の Skill、文書作業のエージェントと Skill、仕様駆動開発(SDD)の Skill",
   "owner": {
     "name": "mamezou",
     "url": "https://github.com/mamezou"
@@ -28,6 +28,12 @@
       "name": "docs-tools",
       "source": "./plugins/docs-tools",
       "description": "日本語の文書作業を分担するエージェントと Skill。レビュー、リポジトリ調査、長い資料の構成と作成、設計判断の記録 (ADR) の作成と検査 (adr-writer)、blameless 形式の障害報告書 (ポストモーテム) の作成と構成検査 (write-postmortem)、障害対応・オンコール・エスカレーション用の運用 Runbook の作成と構成検査 (runbook-writer)、構成図や設計書からの脅威モデリング報告書の作成と検査 (threat-model-writer)、非機能要件定義書の作成と記入漏れ・曖昧表現の検査 (nfr-writer)、サービスのメトリクス・ログ・トレース、アラート重大度と通知先、SLO/エラーバジェット、ダッシュボードを定義する監視・SLO設計書の作成と構成検査 (observability-design)、システム移行・リリース切り替えのカットオーバー計画書の作成と構成検査 (cutover-plan)、性能・負荷試験計画書の作成と必須項目・数値基準の検査 (performance-test-plan)、REST API 設計書の作成と対応漏れ・矛盾の検査 (api-design-writer)、システム開発案件の全体システムテスト計画書の作成と入退場基準・未記入欄の検査 (system-test-plan)、送付文面の作成と送付前チェック、作業ログ、前のセッションの会話の記録の検索、外部 CLI へのクロスレビュー依頼",
+      "category": "productivity"
+    },
+    {
+      "name": "sdd",
+      "source": "./plugins/sdd",
+      "description": "実務フルスタックの仕様駆動開発 (SDD) プラグイン。3段階ティアの進行ガイド (sdd-init)、機能要件・受け入れ条件定義書の作成と検査 (req-writer)、軽量1枚版と詳細ハブ版を備えた技術設計書の作成と検査 (design-writer)、データモデル・ER図・状態遷移設計書の作成と検査 (data-design-writer)、スコープ宣言と依存DAG検査を備えた実装タスク分解 (task-planner)、文書間トレーサビリティ・数値逆転・テストAC証跡・契約境界Git差分の横断検査 (sdd-check)",
       "category": "productivity"
     }
   ]

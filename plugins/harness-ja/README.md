@@ -36,6 +36,7 @@ Perl 互換の正規表現が使える `grep -P` と `perl` も要る。
 | `hooks/tool-result-check.sh` | MCP ツールの結果に、作成・更新が成立した印 (`successPattern`) があるかを確かめる。結果が無いときは Claude へ通知する |
 | `hooks/no-inline-powershell.sh` | 長い PowerShell を応答に直接書く形、貼り付け実行に向かない形を止める。`noInlinePowershell.enabled` を `true` にしたプロジェクトだけで動く |
 | `hooks/project-hooks-relay.sh` | クラウドのセッションで、起動時に読み込めなかったプロジェクト固有の hook を中継する。`projectHooksRelay.enabled` を `true` にしたプロジェクトだけで動く |
+| `hooks/sdd-commit-check.sh` | `git commit` や `gh pr create` の実行前に `sdd-check.py` で仕様とコード・テストの整合を検査し、違反があれば止める。`sddGate.enabled` を `true` にしたプロジェクトだけで動く |
 | `hooks/lib/doc-text.sh` | 正式資料向けの語彙・日付検査エンジン。`draft-precheck.sh` と `draft-bash-write-check.sh` から使う |
 | `hooks/data/colloquial-terms.tsv` | 正式資料向けの語彙検査のオプトイン辞書。話し言葉・独自の言い換え・造語と、代わりに使う書き言葉の対応表 |
 | `hooks/hooks.json` | 各 hook の配線。`require-reading.sh`、`draft-precheck.sh`、`send-gate.sh` は MCP ツールも対象にする |
@@ -56,6 +57,7 @@ Perl 互換の正規表現が使える `grep -P` と `perl` も要る。
 - `requireReading.rules[]` / `requireReading.toolRules[]`: 編集前・外部書き込み前に読ませる対象
 - `sendGate.mode`: 人に届く送信を止めるなら `"block"`、Claude が送ってよいなら `"allow"`
 - `toolResultCheck.rules[]`: 作成・更新系 MCP ツールの成功の印
+- `sddGate`: SDD 運用案件で `git commit` / `gh pr create` 前に仕様整合検査 (`sdd-check.py`) を強制するなら `enabled` を `true` にする (既定は無効)。Claude Code プラグインとして導入した環境ではプラグインキャッシュ配下は自動探索されないため、リポジトリ内の `.agents/skills/sdd-check/` (または `.claude/skills/sdd-check/`) へ `sdd-check` スキルを配置するか、`checkScript` に `sdd-check.py` のパスを指定する。`args` は省略でき、省略時は通常のステージ済み `git commit` で `["docs/sdd.json" (無ければ "docs"), "--code", "--diff", "--staged"]`、`git commit -a` / `git add && git commit` / `gh pr create` で `["docs/sdd.json" (無ければ "docs"), "--code", "--diff"]` が自動で選ばれる (固定したい場合のみ `["docs/sdd.json", "--code", "--diff"]` 等の文字列配列を指定する)
 - 使わない機能の `enabled`: `false`
 
 正式資料向けの語彙・日付検査は、既定では無効。必要なプロジェクトでだけ、
@@ -86,6 +88,7 @@ Perl 互換の正規表現が使える `grep -P` と `perl` も要る。
 | `[hook-bypass: cloud-change]` | `cloud-change-check.sh` |
 | `[hook-bypass: resource-reading]` | `require-reading.sh` |
 | `[hook-bypass: draft-precheck]` | `draft-precheck.sh` |
+| `[hook-bypass: sdd-check]` | `sdd-commit-check.sh` |
 | `[harness-go]` | `harness-change-check.sh` |
 | `[change-go: <name>]` | `cloud-change-check.sh` の対象案件 |
 

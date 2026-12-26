@@ -1,6 +1,6 @@
 #!/bin/bash
 # harness-ja の hook 合成テスト。
-# 一時ディレクトリへ合成の会話履歴 JSONL / hook 入力 / 設定ファイルを作り、8 本の hook を
+# 一時ディレクトリへ合成の会話履歴 JSONL / hook 入力 / 設定ファイルを作り、9 本の hook を
 # 期待値つきで実行する。過去の記録で hook を流す skills/harness-review/replay.sh も、合成の
 # 記録で確かめる。project-hooks-relay.sh は tests/project-hooks-relay.test.sh で別に確かめる。
 # 末尾に PASS / FAIL 件数を出し、FAIL が 1 件でもあれば exit 1。
@@ -21,7 +21,7 @@ if ! command -v jq >/dev/null 2>&1; then
   exit 1
 fi
 for f in cloud-change-check.sh draft-bash-write-check.sh draft-precheck.sh harness-change-check.sh no-inline-powershell.sh \
-         require-reading.sh send-gate.sh tool-result-check.sh; do
+         require-reading.sh sdd-commit-check.sh send-gate.sh tool-result-check.sh; do
   if [[ ! -f "$H/$f" ]]; then
     echo "hook が見つかりません: $H/$f" >&2
     exit 1
@@ -1181,6 +1181,157 @@ run "DB-30 tee の入力のリダイレクトの元が対象 -> pass" 0 draft-ba
 run "DB-31 tee の書く先が対象 -> block" 2 draft-bash-write-check.sh "$DPCOL" "$IN/db-tee.json" "tee"
 run "DB-32 git restore は対象外 (README の限界) -> pass" 0 draft-bash-write-check.sh "$DPCOL" "$IN/db-gitrs.json"
 run "DB-33 bashWriteDirs が配列でない -> block" 2 draft-bash-write-check.sh "$CFG_BADB" "$IN/db-sed.json" "設定の誤り"
+
+echo
+echo "== sdd-commit-check =="
+SDD_PROJ="$W/sdd-proj"
+SDD_OTHER="$W/other"
+mkdir -p "$SDD_PROJ/.claude" "$SDD_PROJ/.agents/skills/sdd-check/scripts" "$SDD_PROJ/docs" "$SDD_PROJ/scripts" "$SDD_OTHER"
+cat > "$SDD_PROJ/scripts/sdd-ok.py" <<'PY'
+import sys
+print("SDD CHECK OK:", " ".join(sys.argv[1:]))
+sys.exit(0)
+PY
+cat > "$SDD_PROJ/scripts/sdd-ng.py" <<'PY'
+import sys
+print("ERROR: AC-LOGIN-001 に対応する @ac タグがテストに見つかりません", file=sys.stderr)
+print("ARGS:", " ".join(sys.argv[1:]))
+sys.exit(1)
+PY
+cp "$SDD_PROJ/scripts/sdd-ng.py" "$SDD_PROJ/.agents/skills/sdd-check/scripts/sdd-check.py"
+printf '{"version":1}\n' > "$SDD_PROJ/docs/sdd.json"
+
+SDD_OFF="$SDD_PROJ/.claude/harness-off.json"
+SDD_OK="$SDD_PROJ/.claude/harness-ok.json"
+SDD_NG="$SDD_PROJ/.claude/harness-ng.json"
+SDD_AUTO="$SDD_PROJ/.claude/harness-auto.json"
+SDD_MISS="$SDD_PROJ/.claude/harness-miss.json"
+SDD_BADARGS="$SDD_PROJ/.claude/harness-badargs.json"
+SDD_FALSE_SCRIPT="$SDD_PROJ/.claude/harness-false-script.json"
+SDD_NUM_SCRIPT="$SDD_PROJ/.claude/harness-num-script.json"
+SDD_FALSE_ARGS="$SDD_PROJ/.claude/harness-false-args.json"
+SDD_NUM_ARGS="$SDD_PROJ/.claude/harness-num-args.json"
+jq '.sddGate={enabled:false, checkScript:"scripts/sdd-ng.py", args:["docs/sdd.json","--code","--diff"]}' "$CFG" > "$SDD_OFF"
+jq '.sddGate={enabled:true,  checkScript:"scripts/sdd-ok.py", args:["docs/sdd.json","--code","--diff"]}' "$CFG" > "$SDD_OK"
+jq '.sddGate={enabled:true,  checkScript:"scripts/sdd-ng.py", args:["docs/sdd.json","--code","--diff"]}' "$CFG" > "$SDD_NG"
+jq '.sddGate={enabled:true}' "$CFG" > "$SDD_AUTO"
+jq '.sddGate={enabled:true,  checkScript:"scripts/no-such-sdd-check.py"}' "$CFG" > "$SDD_MISS"
+jq '.sddGate={enabled:true,  checkScript:"scripts/sdd-ok.py", args:"docs/sdd.json"}' "$CFG" > "$SDD_BADARGS"
+jq '.sddGate={enabled:true,  checkScript:false}' "$CFG" > "$SDD_FALSE_SCRIPT"
+jq '.sddGate={enabled:true,  checkScript:123}' "$CFG" > "$SDD_NUM_SCRIPT"
+jq '.sddGate={enabled:true,  checkScript:"scripts/sdd-ok.py", args:false}' "$CFG" > "$SDD_FALSE_ARGS"
+jq '.sddGate={enabled:true,  checkScript:"scripts/sdd-ok.py", args:[123]}' "$CFG" > "$SDD_NUM_ARGS"
+
+{ mk_user "コミットして"; mk_toolres; } > "$TR/sdd-normal.jsonl"
+{ mk_user "$(printf '緊急なのでコミットして\n[hook-bypass: sdd-check]')"; mk_toolres; } > "$TR/sdd-bypass.jsonl"
+{ mk_user "$(printf '緊急なのでコミットして\n[hook-bypass: sdd-check]')"
+  mk_tool t_py Bash '{"command":"pytest -q"}'; mk_toolres_id t_py
+  mk_tool t_fail Bash '{"command":"git commit -m \"failed attempt\""}'; mk_toolres_id t_fail true
+} > "$TR/sdd-bypass-pre.jsonl"
+{ mk_user "$(printf '緊急なのでコミットして\n[hook-bypass: sdd-check]')"
+  mk_tool t_c1 Bash '{"command":"git commit -m \"first\""}'; mk_toolres_id t_c1
+} > "$TR/sdd-bypass-used.jsonl"
+{ mk_user "「[hook-bypass: sdd-check] とは」を教えて"; mk_toolres; } > "$TR/sdd-quote.jsonl"
+
+sdd_in() { bash_input "${3:-$TR/sdd-normal.jsonl}" "$SDD_PROJ" "$2" > "$IN/sdd-$1.json"; }
+sdd_in commit       'git commit -m "feat: add"'
+sdd_in commit-am    'git commit -am "feat: add"'
+sdd_in commit-c     'git -C . commit -m "feat: add"'
+sdd_in chain        'git add -A && git commit -m "feat: add"'
+sdd_in pr           'gh pr create --title "feat: add" --body "summary"'
+sdd_in status       'git status'
+sdd_in pytest       'pytest -q'
+sdd_in help-git     'git commit --help'
+sdd_in help-gh      'gh pr create -h'
+sdd_in dry-run      'git commit --dry-run'
+sdd_in dry-run-msg  'git commit -m "--dry-run"'
+sdd_in git-ver      'git --version'
+sdd_in cmd-v        'command -v git'
+sdd_in pr-list      'gh pr list'
+sdd_in echo         'echo "git commit -m test"'
+sdd_in heredoc      "$(printf 'cat <<\x27EOF\x27 > /tmp/sdd-note.md\ngit commit -m "example"\nEOF')"
+sdd_in cmdsub       'msg=$(git commit -m test)'
+sdd_in backtick     'msg=`git commit -m test`'
+sdd_in subshell     '(git commit -m ok)'
+sdd_in bash-c       'bash -c "gh pr create --fill"'
+sdd_in sh-lc        "sh -lc 'git commit -m ok'"
+sdd_in redir-lead   '>result git commit -m ok'
+sdd_in redir-mid    'git 2>/dev/null commit -m ok'
+sdd_in exec-wrap    'exec git commit -m xx'
+sdd_in cmd-wrap     'command git commit -m xx'
+sdd_in env-wrap     'env GIT_AUTHOR_NAME=x git commit -m xx'
+sdd_in nice-wrap    'nice -n 5 nohup timeout 10 git commit -m xx'
+sdd_in quoted-hd    'echo "<<EOF" && git commit -m ok'
+sdd_in unclosed     'echo "unclosed && git commit -m ok'
+sdd_in other-c      'git -C ../other commit -m "feat: out"'
+sdd_in other-c2     'git -C . -C ../other commit -m "feat: out"'
+sdd_in other-wt     'git --work-tree=../other commit -m "feat: out"'
+sdd_in other-cd     'cd ../other && git commit -m "feat: out"'
+sdd_in bypass       'git commit -m "feat: add"' "$TR/sdd-bypass.jsonl"
+sdd_in bypass-pre   'git commit -m "feat: add"' "$TR/sdd-bypass-pre.jsonl"
+sdd_in bypass-2nd   'git commit -m "feat: second"' "$TR/sdd-bypass-used.jsonl"
+sdd_in bypass-2ndpr 'gh pr create --title "feat: pr" --body "summary"' "$TR/sdd-bypass-used.jsonl"
+sdd_in quote        'git commit -m "feat: add"' "$TR/sdd-quote.jsonl"
+write_input "$TR/sdd-normal.jsonl" "$SDD_PROJ" "$SDD_PROJ/README.md" "x" > "$IN/sdd-write.json"
+
+run "SDD-1 sddGate 未設定 (既定) で git commit -> pass" 0 sdd-commit-check.sh "$CFG" "$IN/sdd-commit.json"
+run "SDD-2 sddGate.enabled:false (examples) で git commit -> pass" 0 sdd-commit-check.sh "$EX" "$IN/sdd-commit.json"
+run "SDD-3 sddGate.enabled:false (明示) で git commit -> pass" 0 sdd-commit-check.sh "$SDD_OFF" "$IN/sdd-commit.json"
+run "SDD-4 enabled:true + git status -> pass" 0 sdd-commit-check.sh "$SDD_NG" "$IN/sdd-status.json"
+run "SDD-5 enabled:true + pytest -> pass" 0 sdd-commit-check.sh "$SDD_NG" "$IN/sdd-pytest.json"
+run "SDD-6 enabled:true + git commit --help -> pass" 0 sdd-commit-check.sh "$SDD_NG" "$IN/sdd-help-git.json"
+run "SDD-7 enabled:true + gh pr create -h -> pass" 0 sdd-commit-check.sh "$SDD_NG" "$IN/sdd-help-gh.json"
+run "SDD-8 enabled:true + gh pr list -> pass" 0 sdd-commit-check.sh "$SDD_NG" "$IN/sdd-pr-list.json"
+run "SDD-9 enabled:true + echo の文字列中 -> pass" 0 sdd-commit-check.sh "$SDD_NG" "$IN/sdd-echo.json"
+run "SDD-10 enabled:true + heredoc 本文中の git commit -> pass" 0 sdd-commit-check.sh "$SDD_NG" "$IN/sdd-heredoc.json"
+run "SDD-11 enabled:true + Bash 以外のツール -> pass" 0 sdd-commit-check.sh "$SDD_NG" "$IN/sdd-write.json"
+run "SDD-12 enabled:true + チェッカー exit 1 + git commit -> block" 2 sdd-commit-check.sh "$SDD_NG" "$IN/sdd-commit.json" "[SDD 仕様整合ゲート]"
+run "SDD-13 enabled:true + チェッカー exit 1 + エラー詳細と ID 案内" 2 sdd-commit-check.sh "$SDD_NG" "$IN/sdd-commit.json" "CMP-*・FLW-*"
+run "SDD-14 enabled:true + チェッカー exit 1 + gh pr create -> block" 2 sdd-commit-check.sh "$SDD_NG" "$IN/sdd-pr.json" "[hook-bypass: sdd-check]"
+run "SDD-15 enabled:true + チェッカー exit 1 + git -C . commit -> block" 2 sdd-commit-check.sh "$SDD_NG" "$IN/sdd-commit-c.json" "[SDD 仕様整合ゲート]"
+run "SDD-16 enabled:true + チェッカー exit 1 + git add && git commit -> block" 2 sdd-commit-check.sh "$SDD_NG" "$IN/sdd-chain.json" "[SDD 仕様整合ゲート]"
+run "SDD-17 enabled:true + チェッカー exit 0 + git commit -> pass" 0 sdd-commit-check.sh "$SDD_OK" "$IN/sdd-commit.json"
+run "SDD-18 既定 args: 通常 git commit は --staged 付き -> block" 2 sdd-commit-check.sh "$SDD_AUTO" "$IN/sdd-commit.json" $'ARGS: docs/sdd.json --code --diff --staged\n'
+run "SDD-18b 既定 args: gh pr create は --staged なし -> block" 2 sdd-commit-check.sh "$SDD_AUTO" "$IN/sdd-pr.json" $'ARGS: docs/sdd.json --code --diff\n'
+run "SDD-18c 既定 args: git commit -am は --staged なし -> block" 2 sdd-commit-check.sh "$SDD_AUTO" "$IN/sdd-commit-am.json" $'ARGS: docs/sdd.json --code --diff\n'
+run "SDD-18d 既定 args: git add && git commit は --staged なし -> block" 2 sdd-commit-check.sh "$SDD_AUTO" "$IN/sdd-chain.json" $'ARGS: docs/sdd.json --code --diff\n'
+rm -f "$SDD_PROJ/docs/sdd.json"
+run "SDD-19 docs/sdd.json 無し + 通常 git commit (docs --code --diff --staged) -> block" 2 sdd-commit-check.sh "$SDD_AUTO" "$IN/sdd-commit.json" $'ARGS: docs --code --diff --staged\n'
+run "SDD-19b docs/sdd.json 無し + gh pr create (docs --code --diff) -> block" 2 sdd-commit-check.sh "$SDD_AUTO" "$IN/sdd-pr.json" $'ARGS: docs --code --diff\n'
+run "SDD-20 チェッカーが見つからない設定不備 -> block" 2 sdd-commit-check.sh "$SDD_MISS" "$IN/sdd-commit.json" "設定不備"
+run "SDD-21 args が配列でない設定不備 -> block" 2 sdd-commit-check.sh "$SDD_BADARGS" "$IN/sdd-commit.json" "設定不備"
+run "SDD-22 チェッカー exit 1 + [hook-bypass: sdd-check] 1 回目 -> pass" 0 sdd-commit-check.sh "$SDD_NG" "$IN/sdd-bypass.json"
+run "SDD-22b 非コミット/失敗コミット後の 1 回目バイパス -> pass" 0 sdd-commit-check.sh "$SDD_NG" "$IN/sdd-bypass-pre.json"
+run "SDD-22c 同一ターン内の 2 回目コミットはバイパス再利用不可 -> block" 2 sdd-commit-check.sh "$SDD_NG" "$IN/sdd-bypass-2nd.json" "[SDD 仕様整合ゲート]"
+run "SDD-22d 同一ターン内の 2 回目 PR 作成もバイパス再利用不可 -> block" 2 sdd-commit-check.sh "$SDD_NG" "$IN/sdd-bypass-2ndpr.json" "[SDD 仕様整合ゲート]"
+run "SDD-23 チェッカー exit 1 + 文中の引用「[hook-bypass: sdd-check] とは」 -> block" 2 sdd-commit-check.sh "$SDD_NG" "$IN/sdd-quote.json" "[SDD 仕様整合ゲート]"
+run "SDD-24 設定ファイルなし -> pass" 0 sdd-commit-check.sh "$NOCFG" "$IN/sdd-commit.json"
+run "SDD-25 設定ファイルが壊れている -> block" 2 sdd-commit-check.sh "$BROKEN" "$IN/sdd-commit.json" "設定ファイルが読めません"
+run "SDD-26 コマンド置換 msg=\$(git commit ...) -> block" 2 sdd-commit-check.sh "$SDD_NG" "$IN/sdd-cmdsub.json" "[SDD 仕様整合ゲート]"
+run "SDD-27 バッククォート msg=\`git commit ...\` -> block" 2 sdd-commit-check.sh "$SDD_NG" "$IN/sdd-backtick.json" "[SDD 仕様整合ゲート]"
+run "SDD-28 サブシェル (git commit ...) -> block" 2 sdd-commit-check.sh "$SDD_NG" "$IN/sdd-subshell.json" "[SDD 仕様整合ゲート]"
+run "SDD-29 bash -c \"gh pr create --fill\" -> block" 2 sdd-commit-check.sh "$SDD_NG" "$IN/sdd-bash-c.json" "[SDD 仕様整合ゲート]"
+run "SDD-30 sh -lc 'git commit -m ok' -> block" 2 sdd-commit-check.sh "$SDD_NG" "$IN/sdd-sh-lc.json" "[SDD 仕様整合ゲート]"
+run "SDD-31 先頭リダイレクト >result git commit -> block" 2 sdd-commit-check.sh "$SDD_NG" "$IN/sdd-redir-lead.json" "[SDD 仕様整合ゲート]"
+run "SDD-32 途中リダイレクト git 2>/dev/null commit -> block" 2 sdd-commit-check.sh "$SDD_NG" "$IN/sdd-redir-mid.json" "[SDD 仕様整合ゲート]"
+run "SDD-33 exec git commit -> block" 2 sdd-commit-check.sh "$SDD_NG" "$IN/sdd-exec-wrap.json" "[SDD 仕様整合ゲート]"
+run "SDD-34 command git commit -> block" 2 sdd-commit-check.sh "$SDD_NG" "$IN/sdd-cmd-wrap.json" "[SDD 仕様整合ゲート]"
+run "SDD-35 env K=V git commit -> block" 2 sdd-commit-check.sh "$SDD_NG" "$IN/sdd-env-wrap.json" "[SDD 仕様整合ゲート]"
+run "SDD-36 nice / nohup / timeout git commit -> block" 2 sdd-commit-check.sh "$SDD_NG" "$IN/sdd-nice-wrap.json" "[SDD 仕様整合ゲート]"
+run "SDD-37 クォート内の <<EOF 誤認防止 (echo \"<<EOF\" && git commit) -> block" 2 sdd-commit-check.sh "$SDD_NG" "$IN/sdd-quoted-hd.json" "[SDD 仕様整合ゲート]"
+run "SDD-38 未閉鎖クォート + git は安全側ブロック -> block" 2 sdd-commit-check.sh "$SDD_OK" "$IN/sdd-unclosed.json" "[SDD 仕様整合ゲート]"
+run "SDD-39 git commit --dry-run はブロックしない -> pass" 0 sdd-commit-check.sh "$SDD_NG" "$IN/sdd-dry-run.json"
+run "SDD-40 git commit -m \"--dry-run\" (メッセージ値) はブロック -> block" 2 sdd-commit-check.sh "$SDD_NG" "$IN/sdd-dry-run-msg.json" "[SDD 仕様整合ゲート]"
+run "SDD-41 git --version / command -v git はブロックしない -> pass" 0 sdd-commit-check.sh "$SDD_NG" "$IN/sdd-git-ver.json"
+run "SDD-41b command -v git はブロックしない -> pass" 0 sdd-commit-check.sh "$SDD_NG" "$IN/sdd-cmd-v.json"
+run "SDD-42 git -C ../other commit は合格チェッカーでも素通りせずブロック -> block" 2 sdd-commit-check.sh "$SDD_OK" "$IN/sdd-other-c.json" "プロジェクトルート"
+run "SDD-43 複数 -C (git -C . -C ../other commit) もブロック -> block" 2 sdd-commit-check.sh "$SDD_OK" "$IN/sdd-other-c2.json" "プロジェクトルート"
+run "SDD-44 git --work-tree=../other commit もブロック -> block" 2 sdd-commit-check.sh "$SDD_OK" "$IN/sdd-other-wt.json" "プロジェクトルート"
+run "SDD-45 cd ../other && git commit もブロック -> block" 2 sdd-commit-check.sh "$SDD_OK" "$IN/sdd-other-cd.json" "プロジェクトルート"
+run "SDD-46 checkScript: false は設定エラー -> block" 2 sdd-commit-check.sh "$SDD_FALSE_SCRIPT" "$IN/sdd-commit.json" "設定不備"
+run "SDD-47 checkScript: 123 は設定エラー -> block" 2 sdd-commit-check.sh "$SDD_NUM_SCRIPT" "$IN/sdd-commit.json" "設定不備"
+run "SDD-48 args: false は設定エラー -> block" 2 sdd-commit-check.sh "$SDD_FALSE_ARGS" "$IN/sdd-commit.json" "設定不備"
+run "SDD-49 args: [123] は設定エラー -> block" 2 sdd-commit-check.sh "$SDD_NUM_ARGS" "$IN/sdd-commit.json" "設定不備"
 
 if bash "$SCRIPT_DIR/project-hooks-relay.test.sh" >/dev/null 2>&1; then
   check "RELAY プロジェクトの hook の中継 (tests/project-hooks-relay.test.sh)" 0 0

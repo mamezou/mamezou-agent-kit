@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "system": "対象システム名",
+  "tier": "standard",
+  "specs": {
+    "requirements": "docs/requirements/req-<system>.md",
+    "nfr": "docs/requirements/nfr.md",
+    "design": "docs/design/design.md",
+    "data": "docs/design/data-design.md",
+    "api": "docs/api/api-design.md",
+    "adrDir": "docs/adr",
+    "threatModel": null,
+    "observability": null,
+    "systemTest": null,
+    "performanceTest": null,
+    "cutover": null,
+    "runbook": null
+  },
+  "activeTasks": [
+    "docs/tasks/tasks.md"
+  ],
+  "codeSync": {
+    "sourceGlobs": [
+      "src/**/*"
+    ],
+    "testGlobs": [
+      "tests/**/*"
+    ],
+    "contractBoundaries": [
+      {
+        "codeGlob": "migrations/**",
+        "requiredSpecs": [
+          "docs/design/data-design.md"
+        ],
+        "severity": "error"
+      },
+      {
+        "codeGlob": "src/api/**",
+        "requiredSpecs": [
+          "docs/api/api-design.md"
+        ],
+        "severity": "error"
+      }
+    ],
+    "generalCodeSeverity": "warn"
+  }
+}
