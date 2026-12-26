@@ -176,8 +176,21 @@ PAGING_WORDS = {
 }
 NOT_ADOPTED = r"[^、。]{0,8}?(?:では?なく|(?:は|を)?[ \t]*(?:使わ|採用し|採ら|用い)(?:ない|ず|ません))"
 CURSOR_NAME = re.compile(r".*(?:cursor|pagetoken|nexttoken|continuationtoken|startingafter|endingbefore).*")
-CURSOR_REQUEST = re.compile(CURSOR_NAME.pattern + r"|(?:page)?(?:after|before)|marker|token")
-CURSOR_RESPONSE = re.compile(CURSOR_NAME.pattern + r"|.*next(?:page|url|link|uri|marker)?|link")
+# 上の CURSOR_NAME は、方式と合わない項目を探すための広い形。カーソル方式に要る項目があるかは、次の2つで見る。
+# 「cursor_enabled」のような、カーソルの語を含むだけの名前には当てない
+CURSOR_REQUEST = re.compile(
+    r".*cursor(?:token|value|id|key|position)?|.*(?:pagetoken|nexttoken|continuationtoken|startingafter|endingbefore)"
+    r"|(?:page)?(?:after|before)|marker|token")
+CURSOR_RESPONSE = re.compile(
+    r"(?:.*(?:next(?:page)?|end|after|continuation|pagination|paging|page|meta))?cursor(?:token|value|id|key|position)?"
+    r"|.*(?:pagetoken|nexttoken|continuationtoken|startingafter)|.*next(?:page|url|link|uri|marker)?|link")
+# 前のページだけを示す項目
+CURSOR_BACKWARD = re.compile(r".*prev(?:ious)?(?:page)?(?:cursor|token).*|.*(?:start|before|first)cursor.*")
+# 有無や有効・無効を示す項目。「has_cursor」「isLastCursor」「cursor_enabled」と、型が真偽値の項目
+FLAG_NAME = re.compile(
+    r"(?:.*[._\[-])?(?:(?:has|is|use|enable|with|include|supports?)[_-].*|(?:has|is|use|enable|with|include|supports?)[A-Z].*)"
+    r"|.*(?:[Ee]nabled|[Dd]isabled|[Ss]upported)")
+BOOLEAN_TYPE = re.compile(r"真偽|ブール|ブーリアン|bool", re.IGNORECASE)
 OFFSET_NAME = re.compile(r".*offset|(?:current)?page(?:number|no|num|index)?|skip|startindex")
 LIMIT_NAME = re.compile(r"(?:page)?(?:limit|size|count)|perpage|maxresults|maxitems|top|take|rows")
 LIST_SUMMARY = re.compile(r"一覧|検索")
@@ -800,7 +813,7 @@ class ApiDesign:
         if not none and kind is None:
             return
         # 全部の一覧に共通の項目を、ページングの章の表にまとめて書いてあるとき
-        shared = [plain(name) for table in self.tables(start, end) for _, values in table.rows
+        shared = [name for table in self.tables(start, end) for _, values in table.rows
                   for name in names_in(values[0] if values else "")]
         targets = [] if none else self.paged_operations(start, end)
         counts = [ITEM_COUNT.search("、".join(self.label_content(start, end, label)[1]))
@@ -828,12 +841,20 @@ class ApiDesign:
 
             def has(pattern, items, texts):
                 words = [plain(word) for i, _ in texts for word in re.findall(r"`([^`]+)`", self.lines[i])]
-                return any(pattern.fullmatch(name) for name in [plain(name) for name, _ in items] + words + shared)
+                return any(pattern.fullmatch(name) for name in [plain(name) for name, _ in items] + words + [plain(name) for name in shared])
+
+            def has_cursor(pattern, rows, items, texts):
+                """ページを進めるための値を持つ項目があるか。真偽値の項目と、前のページだけを示す項目は数えない。"""
+                flags = {plain(name) for r in rows if BOOLEAN_TYPE.search(r["型"]) for name in names_in(r["項目"])}
+                words = [word for i, _ in texts for word in re.findall(r"`([^`]+)`", self.lines[i])]
+                return any(pattern.fullmatch(plain(name)) and plain(name) not in flags
+                           and not FLAG_NAME.fullmatch(name) and not CURSOR_BACKWARD.fullmatch(plain(name))
+                           for name in [name for name, _ in items] + words + shared)
 
             if kind == "カーソル方式":
-                if not has(CURSOR_REQUEST, sent, request_text):
+                if not has_cursor(CURSOR_REQUEST, request, sent, request_text):
                     self.ng(request_line, f"詳細定義「{op}」のリクエストに、カーソル方式のページングのパラメーター (例: cursor) がありません")
-                if not has(CURSOR_RESPONSE, got, response_text):
+                if not has_cursor(CURSOR_RESPONSE, response, got, response_text):
                     self.ng(response_line, f"詳細定義「{op}」のレスポンスに、次のページを示す項目 (例: next_cursor) がありません")
             else:
                 if not has(OFFSET_NAME, sent, request_text):

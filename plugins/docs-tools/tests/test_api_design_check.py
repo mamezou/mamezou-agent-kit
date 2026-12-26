@@ -746,6 +746,59 @@ def test_missing_paging_item_fails(tmp_path):
         assert messages_of(tmp_path, broken) == [f"詳細定義「API-001」のリクエストに、{expected} がありません"], name
 
 
+NO_REQUEST_CURSOR = "のリクエストに、カーソル方式のページングのパラメーター (例: cursor) がありません"
+NO_RESPONSE_CURSOR = "のレスポンスに、次のページを示す項目 (例: next_cursor) がありません"
+
+
+def with_cursor_rows(request=None, response=None):
+    """API-001 と API-004 の、カーソルの項目の行を書き換える。request と response は (項目, 型)。"""
+    text = sample_text()
+    if request:
+        text = re.sub(r"^\| `cursor` \|.*$", f"| `{request[0]}` | クエリ | {request[1]} | 任意 | ページングの指定 |", text, flags=re.MULTILINE)
+    if response:
+        text = re.sub(r"^\| `next_cursor` \|.*$", f"| `{response[0]}` | {response[1]} | ページングの情報 |", text, flags=re.MULTILINE)
+    return text
+
+
+@pytest.mark.parametrize("name, kind", [
+    ("cursor_enabled", "真偽値"), ("cursor_enabled", "文字列"), ("cursorEnabled", "boolean"), ("use_cursor", "文字列"),
+    ("has_cursor", "真偽値"), ("is_cursor", "文字列"), ("cursor", "boolean"), ("cursor_type", "文字列"), ("previous_cursor", "文字列"),
+])
+def test_request_item_that_is_not_a_cursor_fails(tmp_path, name, kind):
+    assert messages_of(tmp_path, with_cursor_rows(request=(name, kind))) == [
+        f"詳細定義「{op}」{NO_REQUEST_CURSOR}" for op in ("API-001", "API-004")]
+
+
+@pytest.mark.parametrize("name, kind", [
+    ("has_cursor", "真偽値"), ("has_cursor", "文字列"), ("hasCursor", "boolean"), ("has_next_page", "真偽値"), ("page_info.has_next_page", "文字列"),
+    ("previous_cursor", "文字列または null"), ("prev_cursor", "文字列"), ("previousCursor", "string"), ("previous_page_token", "文字列"),
+    ("start_cursor", "文字列"), ("cursor_enabled", "真偽値"), ("next_cursor", "boolean"),
+])
+def test_response_item_that_is_not_a_next_cursor_fails(tmp_path, name, kind):
+    assert messages_of(tmp_path, with_cursor_rows(response=(name, kind))) == [
+        f"詳細定義「{op}」{NO_RESPONSE_CURSOR}" for op in ("API-001", "API-004")]
+
+
+@pytest.mark.parametrize("name", [
+    "cursor", "page_cursor", "after", "page_token", "pageToken", "starting_after", "page[cursor]", "issue_cursor", "hash_cursor",
+])
+def test_request_cursor_names_pass(tmp_path, name):
+    assert check(tmp_path, with_cursor_rows(request=(name, "文字列"))) == []
+
+
+@pytest.mark.parametrize("name", [
+    "next_cursor", "nextCursor", "end_cursor", "page_info.end_cursor", "next_page_token", "cursor", "meta.next_cursor", "links.next",
+])
+def test_response_cursor_names_pass(tmp_path, name):
+    assert check(tmp_path, with_cursor_rows(response=(name, "文字列または null"))) == []
+
+
+def test_previous_cursor_beside_next_cursor_passes(tmp_path):
+    row = "| `next_cursor` | 文字列または null |"
+    text = sample_text().replace(row, "| `previous_cursor` | 文字列または null | 前のページの値 |\n| `has_cursor` | 真偽値 | 続きの有無 |\n" + row)
+    assert check(tmp_path, text) == []
+
+
 def test_operation_out_of_paging_scope_passes(tmp_path):
     lines = without_paging_items(sample_text()).replace(
         "API-001 と API-004 に適用する。", "API-001 と API-004 には適用しない。").splitlines()
