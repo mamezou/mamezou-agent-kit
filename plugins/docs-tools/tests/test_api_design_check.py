@@ -122,6 +122,19 @@ def split_before(start, text=None):
     return "\n".join(lines) + "\n"
 
 
+def without_paging_items(text):
+    """一覧を返す操作から、ページングのパラメーターとレスポンスの項目の行を消す。"""
+    return re.sub(r"^\| `(?:limit|cursor|next_cursor)` \|.*\n", "", text, flags=re.MULTILINE)
+
+
+def before_paging(line):
+    return replaced("## ページング\n", f"{line}\n\n## ページング\n")
+
+
+def messages_of(tmp_path, text):
+    return [m for _, m in check(tmp_path, text)]
+
+
 # ---- サンプル、テンプレート、不良例 ----
 
 def test_sample_passes():
@@ -274,7 +287,7 @@ def test_removed_definition_is_reported_at_every_reference(tmp_path):
 
 @pytest.mark.parametrize("line", [
     "409 の `NO_SUCH_CODE` を返す。", "409 `NO_SUCH_CODE` を返す。", "エラーコード `NO_SUCH_CODE` を返す。",
-    "404 の `ITEM_NOT_FOUND` か `NO_SUCH_CODE` を返す。", "409 の `ITEM_NOT_FOUND`、404 の `NO_SUCH_CODE` を返す。",
+    "404 の `ITEM_NOT_FOUND` か `NO_SUCH_CODE` を返す。", "404 の `ITEM_NOT_FOUND`、409 の `NO_SUCH_CODE` を返す。",
     '```json\n{"error": {"code": "NO_SUCH_CODE"}}\n```',
     "| エラーコード | 備考 |\n|---|---|\n| ITEM_NOT_FOUND、NO_SUCH_CODE | 補助の表 |",
 ])
@@ -286,7 +299,7 @@ def test_undefined_error_code_elsewhere_fails(tmp_path, line):
 
 @pytest.mark.parametrize("line", [
     "状態は `CHECKED_OUT` になる。", "404 の `item_id` を記録する。", '```json\n{"code": "PROJECTOR"}\n```',
-    "409 の `RESERVATION_CONFLICT` か `VERSION_MISMATCH` を返す。",
+    "409 の `RESERVATION_CONFLICT` か `IDEMPOTENCY_IN_PROGRESS` を返す。",
 ])
 def test_words_that_are_not_error_references_pass(tmp_path, line):
     assert check(tmp_path, replaced("## ページング\n", f"{line}\n\n## ページング\n")) == []
@@ -344,8 +357,9 @@ def test_every_update_method_needs_policy(tmp_path, method):
     text = with_cell(DELETE_ROW, 1, method, without_line(DELETE_POLICY))
     text = text.replace("### API-008 DELETE ", f"### API-008 {method} ")
     # 同じパスの PATCH は API-007 と重なるため、パスも変える
-    text = text.replace("| API-008 | " + method + " | `/v1/reservations/{reservation_id}`", f"| API-008 | {method} | `/v1/cancel`")
-    text = text.replace(f"### API-008 {method} /v1/reservations/{{reservation_id}}", f"### API-008 {method} /v1/cancel")
+    path = "/v1/cancel/{reservation_id}"
+    text = text.replace("| API-008 | " + method + " | `/v1/reservations/{reservation_id}`", f"| API-008 | {method} | `{path}`")
+    text = text.replace(f"### API-008 {method} /v1/reservations/{{reservation_id}}", f"### API-008 {method} {path}")
     assert [m for _, m in check(tmp_path, text)] == [
         f"更新系の操作「API-008」({method.upper()}) の方針が、章「冪等性」の表にありません"]
 
@@ -460,7 +474,11 @@ def test_no_open_questions_and_no_paging_pass(tmp_path):
     assert check(tmp_path, text) == []
     paging = "## ページング\n\n方式: なし (どの一覧も 50 件を超えないため)\n\n## 冪等性\n"
     text = replaced("## 冪等性\n", paging, without_block("## ページング"))
-    assert check(tmp_path, text) == []
+    assert check(tmp_path, without_paging_items(text)) == []
+    # ページングをしないのに、カーソルの項目が残っている
+    messages = [m for _, m in check(tmp_path, text)]
+    assert "詳細定義「API-001」の「cursor」が、章「ページング」の方式「なし」と合いません" in messages
+    assert len(messages) == 4
 
 
 def test_paging_and_version_values(tmp_path):
@@ -482,6 +500,282 @@ def test_long_values_finish_quickly(tmp_path, value):
     path = tmp_path / "api-design.md"
     path.write_text(with_cell("| API-003 | POST |", 4, value) + f"\n409 の {value}\n", encoding="utf-8")
     assert subprocess.run([sys.executable, str(CHECK), str(path)], capture_output=True, timeout=30).returncode == 1
+
+
+# ---- 必須の列を一部だけ持つ表 ----
+
+@pytest.mark.parametrize("chapter_name, table, missing", [
+    ("エンドポイント一覧", "| 操作ID | メソッド |\n|---|---|\n| API-008 | DELETE |", "「パス」、「概要」、「認可」"),
+    ("エンドポイント一覧", "| メソッド | パス |\n|---|---|\n| GET | /v1/x |", "「操作ID」、「概要」、「認可」"),
+    ("エラー体系", "| エラーコード | 意味 |\n|---|---|\n| `LOCKED` | ロック中 |", "「HTTPステータス」、「クライアントの対応」"),
+    ("認証認可", "| ロール |\n|---|\n| 監査担当 |", "「対象者」、「できること」"),
+    ("冪等性", "| 操作ID | 備考 |\n|---|---|\n| API-003 | 備考 |", "「方式」、「再送したときの結果」"),
+    ("未確認事項", "| 番号 | 内容 |\n|---|---|\n| Q-003 | 上限 |", "「確認先」、「期限」、「状態」"),
+])
+def test_split_table_with_few_required_columns_fails(tmp_path, chapter_name, table, missing):
+    body = chapter(chapter_name)
+    text = sample_text().replace(body, body.rstrip("\n") + f"\n\n{table}\n", 1)
+    messages = messages_of(tmp_path, text)
+    assert any(m.startswith(f"{chapter_name}の表に必須の列{missing}がありません") for m in messages), messages
+
+
+def test_detail_table_with_few_required_columns_fails(tmp_path):
+    text = replaced("予約者は、アクセストークンの利用者にする。",
+                    "| 項目 | 型 |\n|---|---|\n| `note` | 文字列 |\n\n予約者は、アクセストークンの利用者にする。")
+    assert messages_of(tmp_path, text) == [
+        "API-005 のリクエストの表に必須の列「位置」、「必須」、「説明」がありません。補助の表なら、必須の列と違う列名にする"]
+
+
+def test_table_without_required_columns_is_auxiliary(tmp_path):
+    text = replaced("予約の操作。\n", "| 記号 | 読み方 |\n|---|---|\n| v1 |  |\n\n予約の操作。\n")
+    assert check(tmp_path, text) == []
+
+
+# ---- 説明付きの「-」と、状態の列 ----
+
+DASH_NOTES = ["- (後で決める)", "-（後で決める）", "ー (後で決める)", "— 後で決める", "―後で決める", "－ 担当と相談", "-。後で決める", "(-)"]
+
+
+@pytest.mark.parametrize("value", DASH_NOTES)
+def test_dash_with_note_fails(tmp_path, value):
+    for start, column in (("| API-003 | POST |", 4), (DELETE_POLICY, 2), ("| Q-002 |", 1), ("| Q-002 |", 4)):
+        messages = messages_of(tmp_path, with_cell(start, column, value))
+        assert len(messages) == 1 and "が未設定です" in messages[0], (start, messages)
+
+
+@pytest.mark.parametrize("value", ["-1 なら上限なし", "-10 度から 40 度", "−5 以上", "`-` で区切った文字列", "--verbose と同じ"])
+def test_values_that_only_start_with_minus_pass(tmp_path, value):
+    if value.startswith("`-`"):
+        value = "文字列。" + value
+    assert check(tmp_path, with_cell("| `ITEM_NOT_FOUND` | 404 |", 2, value)) == []
+
+
+@pytest.mark.parametrize("value", ["未定", "**未定**", "未定 (後日決定)", "-", "—", "TBD", "TODO", "N/A", "未設定", "不明", "後で決める"])
+def test_undecided_state_fails(tmp_path, value):
+    problems = without_marks(check(tmp_path, with_cell("| Q-002 |", 4, value)))
+    assert len(problems) == 1 and problems[0][1].startswith("未確認事項「Q-002」の「状態」が未設定です"), problems
+
+
+@pytest.mark.parametrize("value", ["確認中", "解消済み", "解決済み", "未確認", "未対応", "保留", "調整中", "回答待ち", "確認中 (2 回目)"])
+def test_valid_state_passes(tmp_path, value):
+    assert check(tmp_path, with_cell("| Q-002 |", 4, value)) == []
+
+
+def test_closed_question_does_not_need_owner(tmp_path):
+    assert check(tmp_path, with_cell("| Q-002 |", 2, "-", with_cell("| Q-002 |", 4, "解消済み"))) == []
+
+
+# ---- 操作ID とロールの参照 ----
+
+def test_reference_in_definition_row_is_checked(tmp_path):
+    text = with_cell("| API-003 | POST |", 3, "API-099 の結果を返す")
+    assert check(tmp_path, text) == [
+        (line_of(text, "| API-003 | POST |"), "エンドポイント一覧に存在しない操作ID「API-099」を参照しています")]
+    assert check(tmp_path, with_cell("| API-003 | POST |", 3, "API-001 の一覧に備品を足す")) == []
+
+
+@pytest.mark.parametrize("written", ["API-003〜005", "API-003～005", "API-003 から API-005", "API-003-API-005", "API-003–005", "API-003 から 005 まで"])
+def test_range_reference_is_expanded(tmp_path, written):
+    text = before_paging(f"{written} で使う。").replace("API-004", "API-014")
+    assert messages_of(tmp_path, text) == ["エンドポイント一覧に存在しない操作ID「API-004」を参照しています"]
+
+
+def test_range_in_idempotency_reports_middle_ids(tmp_path):
+    messages = messages_of(tmp_path, with_cell("| API-007 | `If-Match`", 0, "API-007〜010"))
+    for op in ("API-009", "API-010"):
+        assert messages.count(f"エンドポイント一覧に存在しない操作ID「{op}」を参照しています") == 1
+
+
+def test_reversed_range_fails(tmp_path):
+    assert messages_of(tmp_path, before_paging("API-005〜003 で使う。")) == [
+        "操作ID の範囲「API-005〜003」の始まりが、終わりより後の番号です"]
+
+
+@pytest.mark.parametrize("line", [
+    "API-003 から 200 を返す。", "API-003 - 201 Created を返す。", "REST-API-099 とは別の番号。", "API-001、API-003 を使う。",
+    "API-001〜003 と API-005 から API-008 まで。",
+])
+def test_numbers_that_are_not_ranges_pass(tmp_path, line):
+    assert check(tmp_path, before_paging(line)) == []
+
+
+def renamed_role(text):
+    """ロールの表と一覧の「備品管理者」を「管理者」に変える。"""
+    return re.sub(r"備品管理者(?= \||$)", "管理者", re.sub(r"^\| 備品管理者 \|", "| 管理者 |", text, flags=re.MULTILINE), flags=re.MULTILINE)
+
+
+def test_role_is_not_matched_as_part_of_another_name(tmp_path):
+    text = renamed_role(sample_text())
+    assert check(tmp_path, text) == []
+    assert messages_of(tmp_path, with_cell("| API-003 | POST |", 4, "備品管理者", text)) == [
+        "エンドポイント一覧「API-003」の認可「備品管理者」に、認証認可の表のロールがありません"]
+    assert messages_of(tmp_path, with_cell("| API-001 | GET |", 4, "一般利用者、備品管理者", text)) == [
+        "エンドポイント一覧「API-001」の認可の「備品管理者」が、認証認可の表のロールにありません"]
+
+
+@pytest.mark.parametrize("value", [
+    "一般利用者と備品管理者", "一般利用者または備品管理者", "備品管理者のみ", "一般利用者以上", "一般利用者/備品管理者", "一般利用者・備品管理者",
+    "一般利用者 (本人、代理人の予約だけ)、備品管理者", "備品管理者。ただし本人の部署の備品に限る", "一般利用者 (承認不要)", "`備品管理者`",
+])
+def test_role_notations_pass(tmp_path, value):
+    assert check(tmp_path, with_cell("| API-003 | POST |", 4, value)) == []
+
+
+@pytest.mark.parametrize("value", ["備品管理者、監査担当", "監査担当 (承認不要)", "備品管理者グループ", "公開担当者", "総務/備品管理者"])
+def test_unknown_role_beside_known_role_fails(tmp_path, value):
+    messages = messages_of(tmp_path, with_cell("| API-003 | POST |", 4, value))
+    assert len(messages) == 1 and "認証認可の表のロール" in messages[0], messages
+
+
+# ---- HTTP ステータスとエラーの本文 ----
+
+@pytest.mark.parametrize("line", [
+    "409 の `VERSION_MISMATCH` を返す。", "409 `VERSION_MISMATCH` を返す。", "409 Conflict の `VERSION_MISMATCH` を返す。",
+    "**409** の `VERSION_MISMATCH` を返す。", "`VERSION_MISMATCH` (409) を返す。", "`VERSION_MISMATCH`（HTTP 409）を返す。",
+    "409 の `RESERVATION_CONFLICT` か `VERSION_MISMATCH` を返す。",
+    '```json\n{"error": {"code": "VERSION_MISMATCH", "status": 409}}\n```',
+    "| エラーコード | HTTPステータス |\n|---|---|\n| `VERSION_MISMATCH` | 409 |",
+])
+def test_status_that_differs_from_error_table_fails(tmp_path, line):
+    assert messages_of(tmp_path, before_paging(line)) == [
+        "エラーコード「VERSION_MISMATCH」のステータス 409 が、エラー体系の表の 412 と違います"]
+
+
+@pytest.mark.parametrize("line", [
+    "412 の `VERSION_MISMATCH` を返す。", "`VERSION_MISMATCH` (412) を返す。", "412 Precondition Failed の `VERSION_MISMATCH`。",
+    "409 か 412 を返す。`VERSION_MISMATCH` は版の違いを表す。",
+])
+def test_status_that_matches_error_table_passes(tmp_path, line):
+    assert check(tmp_path, before_paging(line)) == []
+
+
+@pytest.mark.parametrize("value", ["429abc", "4290", "429/503", "42", "4xx", "429、500"])
+def test_malformed_error_status_fails(tmp_path, value):
+    assert messages_of(tmp_path, with_cell("| `RATE_LIMITED` | 429 |", 1, value)) == [
+        f"エラー体系「RATE_LIMITED」の HTTPステータス「{value}」が 400 番台か 500 番台ではありません"]
+
+
+def test_error_status_with_reason_phrase_passes(tmp_path):
+    for value in ("429 Too Many Requests", "`429`", "429 (Too Many Requests)"):
+        assert check(tmp_path, with_cell("| `RATE_LIMITED` | 429 |", 1, value)) == [], value
+
+
+def with_error_body(description):
+    """エラー体系の章の、本文の形の説明と JSON の例を置き換える。"""
+    head, rest = sample_text().split("エラーの本文は、どの操作でも次の形にする。", 1)
+    return head + description + rest[rest.index("| エラーコード | HTTPステータス |") - 2:]
+
+
+@pytest.mark.parametrize("description", ["", "エラーのときは次の表のコードを返す。", "本文の形は、操作ごとに決める。"])
+def test_missing_error_body_format_fails(tmp_path, description):
+    text = with_error_body(description)
+    assert check(tmp_path, text) == [(
+        line_of(text, "## エラー体系"), "章「エラー体系」に、エラーの本文の形がありません。JSON の例か、項目の表 (項目、型、説明) を書く")]
+
+
+@pytest.mark.parametrize("description", [
+    "| 項目 | 型 | 説明 |\n|---|---|---|\n| `code` | 文字列 | エラーコード |", "| フィールド | 意味 |\n|---|---|\n| `code` | エラーコード |",
+    "本文は JSON で、`code` と `message` を必ず入れる。", "RFC 9457 の形にする。", "`application/problem+json` で返す。",
+])
+def test_error_body_format_notations_pass(tmp_path, description):
+    assert check(tmp_path, with_error_body(description)) == []
+
+
+# ---- パスの変数とページング ----
+
+def test_path_variable_without_parameter_fails(tmp_path):
+    text = without_line("| `item_id` | パス |")
+    messages = messages_of(tmp_path, text)
+    assert "詳細定義「API-002」のパスの変数「{item_id}」が、リクエストの表にありません。位置を「パス」にした行を書く" in messages
+    text = with_cell("| `item_id` | パス |", 1, "クエリ")
+    assert messages_of(tmp_path, text) == [
+        "詳細定義「API-002」のパスの変数「{item_id}」が、リクエストの表にありません。位置を「パス」にした行を書く"]
+
+
+def test_unused_path_parameter_fails(tmp_path):
+    text = with_cell("| `item_id` | パス |", 0, "`id`")
+    assert messages_of(tmp_path, text) == [
+        "詳細定義「API-002」のパスの変数「{item_id}」が、リクエストの表にありません。位置を「パス」にした行を書く",
+        "詳細定義「API-002」のパスパラメーター「id」が、パス「/v1/items/{item_id}」にありません"]
+    text = with_cell("| `category` | クエリ |", 1, "パス")
+    assert messages_of(tmp_path, text) == ["詳細定義「API-001」のパスパラメーター「category」が、パス「/v1/items」にありません"]
+
+
+def test_path_parameter_notations_pass(tmp_path):
+    assert check(tmp_path, with_cell("| `item_id` | パス |", 1, "パスパラメーター")) == []
+    assert check(tmp_path, with_cell("| `item_id` | パス |", 1, "path")) == []
+    assert check(tmp_path, with_cell("| `item_id` | パス |", 0, "`{item_id}`")) == []
+    assert check(tmp_path, sample_text().replace("/v1/items/{item_id}", "/v1/items/:item_id")) == []
+
+
+def as_offset(text):
+    """ページングをオフセット方式に書き換える。"""
+    text = re.sub(r"^方式: カーソル方式.*$", "方式: オフセット方式", text, flags=re.MULTILINE)
+    text = re.sub(r"^\| `cursor` \|.*$", "| `offset` | クエリ | 整数 | 任意 | 読み飛ばす件数 |", text, flags=re.MULTILINE)
+    return re.sub(r"^\| `next_cursor` \|.*$", "| `total` | 整数 | 総件数 |", text, flags=re.MULTILINE)
+
+
+def test_offset_paging_passes(tmp_path):
+    text = as_offset(sample_text())
+    assert check(tmp_path, text) == []
+    assert check(tmp_path, text.replace("`offset`", "`page`").replace("`limit` | クエリ", "`per_page` | クエリ")) == []
+
+
+def test_paging_method_that_differs_from_operations_fails(tmp_path):
+    text = re.sub(r"^方式: カーソル方式.*$", "方式: オフセット方式", sample_text(), flags=re.MULTILINE)
+    assert messages_of(tmp_path, text) == [
+        f"詳細定義「{op}」の「{name}」が、章「ページング」の方式「オフセット方式」と合いません"
+        for op in ("API-001", "API-004") for name in ("cursor", "next_cursor")]
+    text = re.sub(r"^方式: オフセット方式$", "方式: カーソル方式", as_offset(sample_text()), flags=re.MULTILINE)
+    assert messages_of(tmp_path, text) == [
+        f"詳細定義「{op}」の「offset」が、章「ページング」の方式「カーソル方式」と合いません" for op in ("API-001", "API-004")]
+
+
+def test_missing_paging_item_fails(tmp_path):
+    lines = sample_text().splitlines()
+    for start, expected in (
+        ("| `cursor` |", "のリクエストに、カーソル方式のページングのパラメーター (例: cursor) がありません"),
+        ("| `next_cursor` |", "のレスポンスに、次のページを示す項目 (例: next_cursor) がありません"),
+    ):
+        index = next(i for i, line in enumerate(lines) if line.startswith(start))
+        text = "\n".join(lines[:index] + lines[index + 1:]) + "\n"
+        assert messages_of(tmp_path, text) == ["詳細定義「API-001」" + expected]
+    text = as_offset(sample_text())
+    for name, expected in (("offset", "オフセット方式のページングのパラメーター (例: offset、page)"), ("limit", "1ページの件数のパラメーター (例: limit)")):
+        broken = re.sub(rf"^\| `{name}` \|.*\n", "", text, count=1, flags=re.MULTILINE)
+        assert messages_of(tmp_path, broken) == [f"詳細定義「API-001」のリクエストに、{expected} がありません"], name
+
+
+def test_operation_out_of_paging_scope_passes(tmp_path):
+    lines = without_paging_items(sample_text()).replace(
+        "API-001 と API-004 に適用する。", "API-001 と API-004 には適用しない。").splitlines()
+    text = "\n".join(line for line in lines if not line.startswith("ページに分ける前に"))
+    assert check(tmp_path, text) == []
+
+
+def test_paging_target_is_guessed_from_summary(tmp_path):
+    """章に対象の操作ID が無いときは、概要が「一覧」の GET を対象にする。"""
+    text = replaced("API-001 と API-004 に適用する。\n", "全部の一覧に適用する。\n")
+    text = "\n".join(line for line in without_paging_items(text).splitlines() if not line.startswith("ページに分ける前に"))
+    messages = messages_of(tmp_path, text)
+    assert {m[:13] for m in messages} == {"詳細定義「API-001」", "詳細定義「API-004」"} and len(messages) == 4, messages
+
+
+# ---- 204 の書き方 ----
+
+@pytest.mark.parametrize("note", [
+    "レスポンスボディなし。", "レスポンスボディはない。", "レスポンス本文なし。", "レスポンスのボディーはありません。", "本文は返さない。", "ボディは空。",
+    "(レスポンスボディなし)", "レスポンスボディを含まない。", "本文なし。",
+])
+def test_no_content_notations_pass(tmp_path, note):
+    assert check(tmp_path, replaced("204 を返す。本文なし。", f"204 を返す。{note}")) == []
+    assert check(tmp_path, replaced("204 を返す。本文なし。", f"204 No Content を返し、{note}")) == []
+
+
+def test_missing_response_table_still_fails(tmp_path):
+    for note in ("200 を返す。", "200 を返す。本文は空の配列になることがある。", "200 を返す。本文なしのときは 404 にする。"):
+        messages = messages_of(tmp_path, replaced("204 を返す。本文なし。", note))
+        assert len(messages) == 1 and "の列を持つ表がありません" in messages[0], (note, messages)
 
 
 # ---- SKILL.md、README、マニフェスト ----
