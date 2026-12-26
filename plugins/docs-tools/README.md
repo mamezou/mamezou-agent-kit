@@ -145,6 +145,7 @@ OpenAI のサービスへ送るため、利用者が明示して呼んだとき�
 
 harness-ja プラグインは任意の併用先。併用すると、送付文面の禁止語と内部表現は hook が編集時にも
 検査し、案件固有の禁止語は `.claude/harness.json` の `draftPrecheck.bannedTerms` に置ける。
+また、`sdd` プラグインと併用すると、`sdd` 側の機能要件 (`req-writer`)・全体設計 (`design-writer`)・データ設計 (`data-design-writer`)・タスク分解 (`task-planner`) と、このプラグインの `nfr-writer`・`adr-writer`・`api-design-writer`・`threat-model-writer`・`observability-design`・`system-test-plan`・`performance-test-plan`・`cutover-plan`・`runbook-writer` を ID でつなぎ、`sdd-check.py` で文書横断の参照切れ・数値逆転・テスト証跡を一括検査できる。
 単体でも全 Skill とエージェントは動く。
 
 ## ADR の検査と一覧

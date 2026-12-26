@@ -1,0 +1,26 @@
+{
+  "requireReading": {
+    "enabled": true,
+    "rules": [
+      {
+        "target": "*/src/*",
+        "requiredReadPattern": "(^|/)docs/requirements/.*\\.md$",
+        "hint": "docs/requirements/ 配下の要件定義書"
+      },
+      {
+        "target": "*/src/*",
+        "requiredReadPattern": "(^|/)docs/tasks/.*\\.md$",
+        "hint": "docs/tasks/ 配下の実装タスク計画書"
+      }
+    ]
+  },
+  "sddGate": {
+    "enabled": true,
+    "checkScript": ".agents/skills/sdd-check/scripts/sdd-check.py",
+    "args": [
+      "docs/sdd.json",
+      "--code",
+      "--diff"
+    ]
+  }
+}

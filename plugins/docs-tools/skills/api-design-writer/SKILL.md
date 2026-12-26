@@ -26,6 +26,7 @@ description: REST API の設計書を作る、見直すときに使う。「API�
 | 応答時間、可用性などの目標値の合意 | `nfr-writer` |
 | 脅威の洗い出しと対策 | `threat-model-writer` |
 | 監視項目、アラート、SLO | `observability-design` |
+| 機能要件・受け入れ条件 (`REQ` / `AC`)、データモデル (`TBL`)、実装タスク分解 (`TASK`) と横断検査 | `sdd` プラグイン (`req-writer` / `data-design-writer` / `task-planner` / `sdd-check`) |
 | GraphQL や gRPC の設計、OpenAPI ファイルだけの作成 | この Skill の対象外 |
 
 ## 収録物

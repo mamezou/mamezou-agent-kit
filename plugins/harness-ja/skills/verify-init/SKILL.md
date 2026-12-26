@@ -34,4 +34,8 @@ description: "コード・設定の変更後にローカル検査と異常系確
 稼働中ホストや本番環境への接続・適用・外部送信は行わない。
 ````
 
+  - **SDD 運用案件 (`docs/sdd.json` または `docs/requirements/` がある場合)**: 生成する `verify` スキルの手順に次の 2 点を含める。
+    - `sdd-check.py` がリポジトリ内に配置済み (`.agents/skills/sdd-check/scripts/sdd-check.py` や `.claude/skills/sdd-check/scripts/sdd-check.py` 等) の場合は、`--code --diff` を付けた実行 (`python3 .agents/skills/sdd-check/scripts/sdd-check.py docs/sdd.json --code --diff`、`docs/sdd.json` が無い構成では `docs --code --diff`) により、フィーチャーブランチ上の変更差分 (コミット済み差分＋未コミット変更) と仕様書・コード・テスト内の `AC-*` 証跡の整合を検査すること
+    - 変更したテストのアサーションが対象 `AC-*` の条件を実質的に満たしているか (コメントにタグを書いただけの形骸化テストでないか) の確認
+
 3. 配置した手順 1 の検査コマンドを実際に 1 回実行し、通ることと所要時間・未検証の範囲を報告する。

@@ -107,5 +107,9 @@
   },
   "projectHooksRelay": {
     "enabled": false
+  },
+  "sddGate": {
+    "enabled": false,
+    "checkScript": ".agents/skills/sdd-check/scripts/sdd-check.py"
   }
 }

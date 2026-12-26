@@ -1,0 +1,25 @@
+{
+  "name": "sdd",
+  "version": "0.1.0",
+  "description": "実務フルスタックの仕様駆動開発 (SDD) プラグイン。案件規模に応じた3段階ティア (Lite / Standard / Enterprise) の初期化と進行ガイド (sdd-init)、機能要件・受け入れ条件定義書の作成と検査 (req-writer)、軽量1枚版と詳細ハブ版を備えた技術設計書の作成と検査 (design-writer)、データモデル・ER図・状態遷移設計書の作成と検査 (data-design-writer)、スコープ宣言と依存DAG検査を備えた実装タスク分解 (task-planner)、文書間トレーサビリティ・数値逆転・テストAC証跡・契約境界Git差分の横断検査 (sdd-check)",
+  "author": {
+    "name": "mamezou"
+  },
+  "homepage": "https://github.com/mamezou/mamezou-agent-kit",
+  "repository": "https://github.com/mamezou/mamezou-agent-kit",
+  "license": "Apache-2.0",
+  "keywords": [
+    "japanese",
+    "sdd",
+    "spec-driven-development",
+    "requirements",
+    "acceptance-criteria",
+    "ears",
+    "architecture",
+    "data-model",
+    "database-design",
+    "task-planning",
+    "traceability",
+    "spec-drift"
+  ]
+}
