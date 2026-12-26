@@ -1,6 +1,6 @@
 # docs-tools
 
-日本語で文書を作る作業を分担するためのエージェント 2 本と Skill 19 本。
+日本語で文書を作る作業を分担するためのエージェント 2 本と Skill 20 本。
 調査とレビューを読み取り専用のサブエージェントへ渡し、本体は判断と統合に専念する。送付文面は
 実例と型を使って作り、送る前に機械検査・情報保護の確認・依頼との照合を行う。長文の正式資料や
 公開前記事では、必要に応じて `docs-tools:doc-review` に1回だけ通し読みや原資料照合を頼む。
@@ -38,6 +38,7 @@ cp -r mamezou-agent-kit/plugins/docs-tools/skills/adr-writer .github/skills/
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/write-postmortem .github/skills/
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/runbook-writer .github/skills/
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/threat-model-writer .github/skills/
+cp -r mamezou-agent-kit/plugins/docs-tools/skills/requirements-writer .github/skills/
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/nfr-writer .github/skills/
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/cutover-plan .github/skills/
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/observability-design .github/skills/
@@ -78,7 +79,7 @@ Claude Code の会話の記録 (`~/.claude/projects/` 配下の JSONL) と `lib/
 | `skills/session-recall/SKILL.md` | 前のセッションの会話の記録を語で探す手順と、結果の扱い (元の資料を探す手がかりで、根拠にしない。見つからないことを「行わなかった」根拠にしない) |
 | `skills/session-recall/scripts/session-recall.sh` | 今の案件のディレクトリの会話の記録 (`~/.claude/projects/` の下の JSONL とサブエージェントの記録) を読み、依頼者の入力・Claude の応答・ツールの呼び出し・ツールの結果から語を含む箇所を新しい順に出す。各行の `cwd` が案件のディレクトリの下にある行だけを使い、秘匿値らしい値は伏せ字にする |
 | `lib/transcript.py` | `session-recall.sh` と `code-origin.sh` が使う、会話の記録を読む共通の処理 |
-| `tests/run.sh` | 同梱スクリプトの検査。`tests/fixtures/` の文書を `precheck.sh` に通し、同じ括弧の繰り返しと読点の検知の出力を期待値と比べる。`skills/doc-structure/samples/` の見本を `outline-check.py` に通し、当たりの件数を期待値と比べる。`tests/fixtures/transcripts/` の会話の記録で、`session-recall.sh` (ほかの案件の記録を読まないこと、配列形式のツールの結果、別ファイルに保存された結果、秘匿値の伏せ字) と `code-origin.sh` (出どころの区分、どこにも出ていない行) の出力を期待値と比べる。`skills/adr-writer/samples/` の見本と、それを壊したものを `adr-check.py` に通し、終了コードと一覧を確かめる。`skills/write-postmortem/` の完成サンプルが `postmortem-check.py` を合格し、`tests/fixtures/postmortem-bad.md` と、完成サンプルから章・時刻・担当・期限を壊した文書と、個人を責める文 (役割名を使った文、改行をまたぐ文) やテンプレートの説明文を足した文書が不合格になり、不等号の組・「摂氏」・物の処分・セルの中の `\|` を足した文書が合格することを確かめる。`skills/runbook-writer/` の完成サンプルが `runbook-check.py` を合格し、`tests/fixtures/runbook-bad.md` と、完成サンプルから章と必須の列の値を壊した文書と、コードブロックに未記入の印を足した文書が不合格になり、不等号の組と、ヒアドキュメント・リダイレクト・比較式・型の引数・矢印・HTML 要素を足した文書が合格することを確かめる。`skills/nfr-writer/` の記入済みサンプルが `nfr-check.py` を合格し、`tests/fixtures/nfr-bad.md` とテンプレートが不合格になることを確かめる。`skills/cutover-plan/` の記入済みサンプルが `cutover-check.py` を合格し、`tests/fixtures/cutover-bad.md` と、記入済みサンプルから必須の見出し・切り戻し手順の章・切り戻しの判断期限と判断者と手順の表を壊した文書と、未記入の印を足した文書が終了コード 1 で不合格になることを確かめる。`skills/observability-design/` の記入済みサンプルが `observability-check.py` を合格し、`tests/fixtures/observability-bad.md` と、記入済みサンプルから必須の章・アラート条件の数値と単位・通知先を壊した文書と、未記入の印を足した文書が終了コード 1 で不合格になること、余分な桁のある ID 参照を検出すること、分継続の評価期間や GB の単位を使った条件が合格することを確かめる。`skills/performance-test-plan/` の記入済みサンプルが `performance-test-check.py` を合格し、`tests/fixtures/performance-test-bad.md` と、記入済みサンプルから必須の章・想定同時利用者数・シナリオ比率・合格基準の数値を壊した文書と、未記入の印を足した文書が終了コード 1 で不合格になることを確かめる。`skills/api-design-writer/` の完成サンプルが `api-design-check.py` を合格し、`tests/fixtures/api-design-bad.md` と、完成サンプルから詳細定義・エラーコードの定義・認可・冪等性の方針を壊した文書が終了コード 1 で不合格になることを確かめる。`skills/system-test-plan/` の記入済みサンプルが `system-test-check.py` を合格し、`tests/fixtures/system-test-bad.md` と、記入済みサンプルから必須の章・入退場基準の定量性・テストケース件数の整合・テスト期間と日程の両端・依存関係と日程/準備日・障害管理の数値を壊した文書と、未記入の印を足した文書が終了コード 1 で不合格になることを確かめる。リポジトリの直下から `bash plugins/docs-tools/tests/run.sh` で実行する |
+| `tests/run.sh` | 同梱スクリプトの検査。`tests/fixtures/` の文書を `precheck.sh` に通し、同じ括弧の繰り返しと読点の検知の出力を期待値と比べる。`skills/doc-structure/samples/` の見本を `outline-check.py` に通し、当たりの件数を期待値と比べる。`tests/fixtures/transcripts/` の会話の記録で、`session-recall.sh` (ほかの案件の記録を読まないこと、配列形式のツールの結果、別ファイルに保存された結果、秘匿値の伏せ字) と `code-origin.sh` (出どころの区分、どこにも出ていない行) の出力を期待値と比べる。`skills/adr-writer/samples/` の見本と、それを壊したものを `adr-check.py` に通し、終了コードと一覧を確かめる。`skills/write-postmortem/` の完成サンプルが `postmortem-check.py` を合格し、`tests/fixtures/postmortem-bad.md` と、完成サンプルから章・時刻・担当・期限を壊した文書と、個人を責める文 (役割名を使った文、改行をまたぐ文) やテンプレートの説明文を足した文書が不合格になり、不等号の組・「摂氏」・物の処分・セルの中の `\|` を足した文書が合格することを確かめる。`skills/runbook-writer/` の完成サンプルが `runbook-check.py` を合格し、`tests/fixtures/runbook-bad.md` と、完成サンプルから章と必須の列の値を壊した文書と、コードブロックに未記入の印を足した文書が不合格になり、不等号の組と、ヒアドキュメント・リダイレクト・比較式・型の引数・矢印・HTML 要素を足した文書が合格することを確かめる。`skills/nfr-writer/` の記入済みサンプルが `nfr-check.py` を合格し、`tests/fixtures/nfr-bad.md` とテンプレートが不合格になることを確かめる。`skills/cutover-plan/` の記入済みサンプルが `cutover-check.py` を合格し、`tests/fixtures/cutover-bad.md` と、記入済みサンプルから必須の見出し・切り戻し手順の章・切り戻しの判断期限と判断者と手順の表を壊した文書と、未記入の印を足した文書が終了コード 1 で不合格になることを確かめる。`skills/observability-design/` の記入済みサンプルが `observability-check.py` を合格し、`tests/fixtures/observability-bad.md` と、記入済みサンプルから必須の章・アラート条件の数値と単位・通知先を壊した文書と、未記入の印を足した文書が終了コード 1 で不合格になること、余分な桁のある ID 参照を検出すること、分継続の評価期間や GB の単位を使った条件が合格することを確かめる。`skills/performance-test-plan/` の記入済みサンプルが `performance-test-check.py` を合格し、`tests/fixtures/performance-test-bad.md` と、記入済みサンプルから必須の章・想定同時利用者数・シナリオ比率・合格基準の数値を壊した文書と、未記入の印を足した文書が終了コード 1 で不合格になることを確かめる。`skills/api-design-writer/` の完成サンプルが `api-design-check.py` を合格し、`tests/fixtures/api-design-bad.md` と、完成サンプルから詳細定義・エラーコードの定義・認可・冪等性の方針を壊した文書が終了コード 1 で不合格になることを確かめる。`skills/system-test-plan/` の記入済みサンプルが `system-test-check.py` を合格し、`tests/fixtures/system-test-bad.md` と、記入済みサンプルから必須の章・入退場基準の定量性・テストケース件数の整合・テスト期間と日程の両端・依存関係と日程/準備日・障害管理の数値を壊した文書と、未記入の印を足した文書が終了コード 1 で不合格になることを確かめる。`skills/requirements-writer/` の記入済みサンプルが `requirements-check.py` を合格し、`tests/fixtures/requirements-bad.md` と、記入済みサンプルから必須の章・目標値・用語・ID の参照を壊した文書が終了コード 1 で不合格になることを確かめる。リポジトリの直下から `bash plugins/docs-tools/tests/run.sh` で実行する |
 | `tests/test_outline_check.py` | `outline-check.py` の回帰テスト。合格・違反・境界値の文書をテスト内で作り、当たりの全文と件数を比べる。リポジトリの直下から `python3 -m pytest plugins/docs-tools/tests` で実行する (`pytest` が要る) |
 | `tests/test_adr_check.py` | `adr-check.py` と ADR の見本・テンプレートのテスト。見本の合格と一覧の全文、見本を 1 か所ずつ壊したときの誤りを確かめる。実行方法は `test_outline_check.py` と同じ |
 | `skills/work-log/SKILL.md` | 当日の作業ログ `work-log-YYYYMMDD.md` の作成・追記。書式と定型の記録 (判断や文面の根拠になった実行の、実行した人・日時・場所・対象と範囲・原文・結果の要点・元の結果を含む) |
@@ -102,6 +103,11 @@ Claude Code の会話の記録 (`~/.claude/projects/` 配下の JSONL) と `lib/
 | `skills/threat-model-writer/samples/*.md` | 架空のシステムを題材にした記入済みサンプル 2 本。Web アプリと API (`web-api-sample.md`)、LLM エージェントと外部ツールの連携 (`llm-agent-sample.md`) |
 | `skills/threat-model-writer/scripts/threat-model-check.py` | 報告書の機械検査。`threat-model-check.py <報告書>` で単体でも実行できる。章と表の欠落、未記入の印、ID の重複、存在しない ID への参照、対策も受容判断もない脅威、リスクの判定の矛盾、図と表の食い違いを見る。違反がなければ 0、違反があれば 1、読めないファイルなら 2 で終わる |
 | `tests/test_threat_model_check.py` | `threat-model-check.py` の回帰テスト。サンプル 2 本の合格と、1か所ずつ壊した文書の違反の文言を、通信を禁止した状態で確かめる。カタログの件数と README の出力例も見る。実行方法は `test_postmortem_check.py` と同じ |
+| `skills/requirements-writer/SKILL.md` | 業務フロー、機能要件、非機能要件、制約条件を1本の要件定義書にまとめる手順。`nfr-writer`・`sdd` の `req-writer`・`adr-writer`・`system-test-plan` との使い分け、章ごとの聞き取り、曖昧な表現の書き換え、必須の8章 (目的と範囲、利用者と関係者、用語定義、業務フロー、機能要件、非機能要件、制約条件、未確認事項) の書き方 |
+| `skills/requirements-writer/templates/requirements.md` | 要件定義書のテンプレート。先頭の表、必須の8章の表、章ごとの書き方の説明 |
+| `skills/requirements-writer/samples/inspection-report-sample.md` | 架空のビル管理会社の設備点検報告システムを題材にした記入済みサンプル。9 件の業務の手順と図、10 件の機能要件、6分類にわたる 10 件の非機能要件、5 件の制約条件を示す |
+| `skills/requirements-writer/scripts/requirements-check.py` | 要件定義書の機械検査。`requirements-check.py <要件定義書>` で単体でも実行できる。必須の章と表の列の欠落、未記入の欄、判断を読み手に任せる表現、数値を伴わない程度の表現、測定できない目標値、未定義の用語・略語・アクター、ID の重複と参照切れ、業務フローにも制約条件にも結び付かない機能要件、未記入の印を行番号付きで出す。違反がなければ 0、違反があれば 1、読めないファイルなら 2 で終わる |
+| `tests/test_requirements_check.py` | `requirements-check.py` の回帰テスト。記入済みサンプルの合格、`tests/fixtures/requirements-bad.md` とサンプルを1か所ずつ壊した文書の違反の文言、誤検知しない書き方、README の出力例とマニフェストの記載を確かめる。実行方法は `test_postmortem_check.py` と同じ |
 | `skills/nfr-writer/SKILL.md` | 要件定義で非機能要件定義書を作る手順。対象の6分類 (可用性、性能・拡張性、運用・保守性、移行性、セキュリティ、システム環境)、ADR・Runbook・障害報告書の Skill との使い分け、聞き取り、要件化、優先度付け、数値の矛盾の確認、合意の確認 |
 | `skills/nfr-writer/references/hearing-questions.md` | 6分類のヒアリング質問集。分類ごとに 6 問。聞き方と、答えが決まらないときに未確認事項として残す手順 |
 | `skills/nfr-writer/templates/nfr.md` | 非機能要件定義書のテンプレート。6分類の要件の表 (要件ID、要件、目標値、測定条件、検証方法、優先度、根拠、合意状況)、数値の整合、未確認事項の表 |
@@ -140,7 +146,7 @@ OpenAI のサービスへ送るため、利用者が明示して呼んだとき�
 `skills/doc-structure` の仕上げのレビューも、資料を外部のサービスへ送る。顧客の資料、未公開の設計の情報、秘密の値、
 個人の情報を含む資料は、外部の CLI に送ってよいと依頼者が決めているときだけ送る。CLI が無い環境では、レビューを行わずに進める。
 `skills/plan-visual-page` は、外部通信なしのスタンドアロン HTML を既定の出力とし、環境を問わず使える。共有用の PDF を書き出すときは Python の playwright と Chromium または Google Chrome が要る。claude.ai Artifact へ公開するときだけ `reference/adapters/claude-artifact.md` を使う。
-`skills/session-recall` と、`skills/draft-precheck` のコードの出どころの表示と、`skills/doc-structure` と `skills/adr-writer` の機械の検査と、`skills/write-postmortem` の報告書の検査と、`skills/runbook-writer` の Runbook の検査と、`skills/threat-model-writer` の報告書の検査と、`skills/nfr-writer` の定義書の検査と、`skills/cutover-plan` の計画書の検査と、`skills/observability-design` の設計書の検査と、`skills/performance-test-plan` の計画書の検査と、`skills/api-design-writer` の設計書の検査と、`skills/system-test-plan` の計画書の検査は、python3 (標準ライブラリだけ) を使う。
+`skills/session-recall` と、`skills/draft-precheck` のコードの出どころの表示と、`skills/doc-structure` と `skills/adr-writer` の機械の検査と、`skills/write-postmortem` の報告書の検査と、`skills/runbook-writer` の Runbook の検査と、`skills/threat-model-writer` の報告書の検査と、`skills/requirements-writer` の要件定義書の検査と、`skills/nfr-writer` の定義書の検査と、`skills/cutover-plan` の計画書の検査と、`skills/observability-design` の設計書の検査と、`skills/performance-test-plan` の計画書の検査と、`skills/api-design-writer` の設計書の検査と、`skills/system-test-plan` の計画書の検査は、python3 (標準ライブラリだけ) を使う。
 ほかの Skill とエージェントは追加のコマンドを必要としない。
 
 harness-ja プラグインは任意の併用先。併用すると、送付文面の禁止語と内部表現は hook が編集時にも
@@ -237,6 +243,45 @@ python3 plugins/docs-tools/skills/doc-structure/scripts/outline-check.py article
 | 見出しの階層が飛んでいる | `##` の直下の `####` を `###` にする |
 
 コードブロックの中の `#` で始まる行は、見出しとして数えない。
+
+## 要件定義書の作成と検査 (requirements-writer)
+
+`skills/requirements-writer` は、業務フローから機能要件、非機能要件、制約条件までを1本の要件定義書にまとめる Skill。
+Claude Code では `/docs-tools:requirements-writer` で呼ぶ。ほかのエージェントの置き場と呼び方は、`skills/requirements-writer/SKILL.md` の「対応エージェント別の使い方」の節にある。
+非機能要件だけを詳しく決めるときは `skills/nfr-writer`、受け入れ条件を個別の ID で管理してテストまで追跡するときは `sdd` プラグインの `req-writer` を使う。`sdd-check` の入力には、この Skill の文書でなく `req-writer` と `nfr-writer` の文書を使う。
+
+リポジトリの直下で次を実行すると、記入済みサンプルと不良例を検査できる。違反の行は `[NG]` で始まり、最後に件数が出る。
+
+```sh
+python3 plugins/docs-tools/skills/requirements-writer/scripts/requirements-check.py \
+  plugins/docs-tools/skills/requirements-writer/samples/inspection-report-sample.md
+# 検査: plugins/docs-tools/skills/requirements-writer/samples/inspection-report-sample.md
+# 機能要件: 10件、非機能要件: 10件、未確認の欄: 0件
+# NG: 0件
+
+python3 plugins/docs-tools/skills/requirements-writer/scripts/requirements-check.py \
+  plugins/docs-tools/tests/fixtures/requirements-bad.md
+# 検査: plugins/docs-tools/tests/fixtures/requirements-bad.md
+# [NG] 必須の章「制約条件」がありません
+# [NG] 7行目: 先頭の表の「合意者」が未記入です
+# [NG] 11行目: 範囲の表に「対象外」の行がありません
+# [NG] 35行目: 参照した ID「REQ-009」が、どの表にも定義されていません
+# [NG] 36行目: 業務フロー「BF-002」のアクター「総務担当」が、利用者と関係者の表にありません
+# [NG] 36行目: 用語「仮押さえ」が、用語定義の表にありません
+# [NG] 42行目: 機能要件「REQ-001」の「要件」に曖昧な表現「高速に」があります。条件か数値で書く
+# [NG] 42行目: 機能要件「REQ-001」の「受け入れ基準」に曖昧な表現「適宜」があります。条件か数値で書く
+# [NG] 43行目: 機能要件「REQ-002」の優先度「最優先」が「必須」、「推奨」、「任意」のどれでもありません
+# [NG] 43行目: 機能要件「REQ-002」の「要件」に曖昧な表現「可能なら」があります。条件か数値で書く
+# [NG] 45行目: 非機能要件に分類「システム環境」がありません。当てはまらないときは「システム環境は適用外: 理由」と書く
+# [NG] 49行目: 非機能要件「NFR-AVL-001」の目標値「99.5%」に、合否の境 (以上、以内、未満など) がありません
+# [NG] 50行目: 非機能要件「NFR-PRF-001」の目標値「十分に速い」に、測定できる単位付きの数値がありません
+# [NG] 50行目: 非機能要件「NFR-PRF-001」の「測定方法」は「体感」で判定するため、測定できません
+# 機能要件: 2件、非機能要件: 2件、未確認の欄: 0件
+# NG: 14件
+```
+
+`requirements-check.py` は、違反がなければ 0、違反があれば 1 で終わるため、CI や hook の合否に使える。
+業務の手順や要件そのものの漏れ、目標値の妥当性、要件どうしの矛盾は検出できない。検出できることとできないことの全部は、`skills/requirements-writer/SKILL.md` の「検査スクリプト」の節にある。
 
 ## 非機能要件定義書の作成と検査 (nfr-writer)
 
