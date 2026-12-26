@@ -7,7 +7,7 @@ mamezou が公開している AI エージェント向けの Skill・エージ�
 | [harness-ja](plugins/harness-ja/) | hook + Skill | クラウド変更コマンド(az / aws / cdk)は、手順書の Read と `[change-go: <案件>]` だけの行がなければ実行させない。`.claude/` 配下の書き換えは、`[harness-go]` だけの行がなければ実行させない。人に届く送信・投稿のツールは既定で止め、送付文面の内部パスやローカル拡張子も止める。正式資料向けの語彙・日付検査は任意。hook の変更案を、過去の会話の記録で試してから入れる道具を含む。変更後の自己検証 Skill と脅威モデル・安全境界文書の導入 Skill を含む |
 | [architecture-diagram](plugins/architecture-diagram/) | Skill | 構成図を draw.io で描くときの手順・原則・チェックリスト・テンプレート(AWS / Azure / ハイブリッド / オンプレミス)と、図の検査スクリプト |
 | [pptx-design](plugins/pptx-design/) | Skill | PowerPoint(.pptx)の視覚設計・ネイティブ図表・変形(Morph)と微小距離アニメーション制御・見せる資料から配る資料への変換・Copilot in PowerPoint 用カスタムスキル出力 |
-| [docs-tools](plugins/docs-tools/) | エージェント + Skill | 文書作業の分担。差分レビュー・リポジトリ調査の読み取り専用エージェント、長い資料の構成の骨子と点検、設計判断の記録(ADR)の作成と検査 (`adr-writer`)、個人を責めない (blameless) 形式の障害報告書 (ポストモーテム) の作成と構成検査 (`write-postmortem`)、障害対応・オンコール・エスカレーション用の運用 Runbook の作成と構成検査 (`runbook-writer`)、構成図や設計書からの脅威モデリング報告書の作成と検査 (`threat-model-writer`)、非機能要件定義書の作成と記入漏れ・曖昧表現の検査 (`nfr-writer`)、監視・SLO設計書の作成と構成検査 (`observability-design`)、システム移行・リリース切り替えのカットオーバー計画書の作成と構成検査 (`cutover-plan`)、性能・負荷試験計画書の作成と必須項目・数値基準の検査 (`performance-test-plan`)、REST API 設計書の作成と対応漏れ・矛盾の検査 (`api-design-writer`)、計画の図解ページ作成、送付文面の実例利用と型と送付前チェック、作業ログ、前のセッションの会話の記録の検索、Codex CLI / Antigravity CLI (Gemini) へのクロスレビュー依頼 |
+| [docs-tools](plugins/docs-tools/) | エージェント + Skill | 文書作業の分担。差分レビュー・リポジトリ調査の読み取り専用エージェント、長い資料の構成の骨子と点検、設計判断の記録(ADR)の作成と検査 (`adr-writer`)、個人を責めない (blameless) 形式の障害報告書 (ポストモーテム) の作成と構成検査 (`write-postmortem`)、障害対応・オンコール・エスカレーション用の運用 Runbook の作成と構成検査 (`runbook-writer`)、構成図や設計書からの脅威モデリング報告書の作成と検査 (`threat-model-writer`)、非機能要件定義書の作成と記入漏れ・曖昧表現の検査 (`nfr-writer`)、監視・SLO設計書の作成と構成検査 (`observability-design`)、システム移行・リリース切り替えのカットオーバー計画書の作成と構成検査 (`cutover-plan`)、性能・負荷試験計画書の作成と必須項目・数値基準の検査 (`performance-test-plan`)、REST API 設計書の作成と対応漏れ・矛盾の検査 (`api-design-writer`)、システムテスト全体計画書の作成と入退場基準・必須項目の検査 (`system-test-plan`)、計画の図解ページ作成、送付文面の実例利用と型と送付前チェック、作業ログ、前のセッションの会話の記録の検索、Codex CLI / Antigravity CLI (Gemini) へのクロスレビュー依頼 |
 
 hook は操作と応答を検査して止める道具、Skill は作業のときに読み込まれる知識、エージェントは調査やレビューを引き受ける読み取り専用の分担先です。
 エージェントごとの対応範囲は次のとおりです。
@@ -188,6 +188,33 @@ python3 .agents/skills/api-design-writer/scripts/api-design-check.py docs/api/ap
 ```
 
 検出できることとできないことは、`plugins/docs-tools/skills/api-design-writer/SKILL.md` の「検査スクリプト」の節にあります。
+
+### システムテスト計画書の作成(docs-tools の system-test-plan)
+
+`system-test-plan` は、システム開発案件のシステムテスト全体について、テスト範囲・対象外範囲・テスト種別・環境・テストデータ・体制・スケジュール・入退場基準・障害管理・リスクの10章を定義する Skill です。
+テンプレート(`templates/system-test-plan.md`)を複製し、架空の部品商社の受発注システム刷新を題材にした記入済みサンプル(`samples/order-system-sample.md`)を参照して、実案件の全体計画を作ります。
+性能・負荷試験を行う場合は、負荷モデルやシナリオ比率などの詳細を `performance-test-plan` の計画書へ分け、全体計画には実施範囲・成果物・依存関係・退場への影響だけを書きます。
+書き終えたら、同梱の検査スクリプトで、必須の章と表の欠落、未記入欄、置き換え印 (プレースホルダー)、定量化されていないか向きが逆の入退場基準、ID の参照切れ、どのテスト種別も扱わない範囲、テストケース総数と種別件数の不整合、テスト期間とスケジュールの不整合、工程名または ENV/DAT の ID で書いた依存関係と日程・準備日の不整合などの日付の矛盾、担当や判定者の未定、障害管理の連絡・対応期限の数値不足を確かめます。
+
+作成手順はどのエージェントでも同じで、置き場と呼び方だけが違います。
+
+| エージェント | 配置先 | 呼び方 |
+|---|---|---|
+| Claude Code | docs-tools プラグインを導入する(手動なら `.claude/skills/system-test-plan/`) | `/docs-tools:system-test-plan`(手動配置では `/system-test-plan`) |
+| OpenAI Codex | `.agents/skills/system-test-plan/` または `~/.agents/skills/system-test-plan/` | 「system-test-plan の Skill で、この案件のシステムテスト計画書を作って」のように依頼する |
+| Google Antigravity | `.agents/skills/system-test-plan/` または `~/.gemini/config/skills/system-test-plan/` | 同上 |
+| GitHub Copilot | `.github/skills/system-test-plan/` または `~/.copilot/skills/system-test-plan/` | 同上 |
+
+検査スクリプトは python3(標準ライブラリだけ)で動き、ネットワークへは接続しません。違反がなければ終了コード 0、違反があれば 1 を返します。
+
+```sh
+# 例: Codex / Antigravity 向けにプロジェクトへ置き、書いた計画書を検査する
+mkdir -p .agents/skills
+cp -r mamezou-agent-kit/plugins/docs-tools/skills/system-test-plan .agents/skills/system-test-plan
+python3 .agents/skills/system-test-plan/scripts/system-test-check.py docs/test/system-test-plan-order.md
+```
+
+検出できることとできないことは、`plugins/docs-tools/skills/system-test-plan/SKILL.md` の「検査スクリプト」の節にあります。
 
 ### 運用 Runbook の作成(docs-tools の runbook-writer)
 

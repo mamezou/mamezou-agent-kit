@@ -28,6 +28,9 @@
 # skills/api-design-writer/ の完成サンプルとテンプレート、tests/fixtures/api-design-bad.md、完成サンプルから詳細定義・
 # エラーコードの定義・ステータス・認可・ロール・パスパラメーター・ページング・冪等性の方針を壊した文書を api-design-check.py に通し、終了コードと違反の文言を確かめる。
 # 分けた表と「未定」の細かい組み合わせは test_api_design_check.py で見る。
+# skills/system-test-plan/ の記入済みサンプルとテンプレート、tests/fixtures/system-test-bad.md、記入済みサンプルから
+# 必須の章・空欄・入退場基準の定量性・テストケース件数の整合・障害管理の数値・テスト期間と日程の両端・ID の参照を壊した文書と、
+# 未記入の印を足した文書を system-test-check.py に通す。細かい組み合わせは test_system_test_check.py で見る。
 # 末尾に PASS / FAIL 件数を出し、FAIL が 1 件でもあれば exit 1。
 #
 # 使い方: bash tests/run.sh   (リポジトリ内のどのディレクトリからでも実行できる)
@@ -1031,6 +1034,121 @@ ad_case 18 "エラー体系と違うステータス" 's/412 の `VERSION_MISMATC
 ad_case 19 "パスパラメーターの漏れ" '/^| `item_id` | パス /s/| パス |/| クエリ |/' 1 "パスの変数「{item_id}」が、リクエストの表にありません"
 ad_case 20 "ページングの方式の食い違い" 's/^方式: カーソル方式.*/方式: オフセット方式/' 1 "方式「オフセット方式」と合いません"
 ad_case 21 "ボディなしの書き方" 's/204 を返す。本文なし。/204 No Content を返す。レスポンスボディはない。/' 0 "NG: 0件"
+
+
+# --- system-test-check.py ---
+# 記入済みサンプルが合格し、tests/fixtures/system-test-bad.md と、記入済みサンプルから必須の章・
+# 空欄・入退場基準の定量性・障害管理の数値を壊した文書と、未記入の印を足した文書が不合格 (終了コード 1) になることを確かめる
+STCHECK="$ROOT/skills/system-test-plan/scripts/system-test-check.py"
+STSAMPLE="$ROOT/skills/system-test-plan/samples/order-system-sample.md"
+STTEMPLATE="$ROOT/skills/system-test-plan/templates/system-test-plan.md"
+STBAD="$SCRIPT_DIR/fixtures/system-test-bad.md"
+for f in "$STCHECK" "$STSAMPLE" "$STTEMPLATE" "$STBAD"; do
+  if [[ ! -f "$f" ]]; then
+    echo "ファイルが見つかりません: $f" >&2
+    exit 1
+  fi
+done
+
+out=$(python3 "$STCHECK" "$STSAMPLE" 2>&1)
+expect_rc "ST-1 記入済みサンプルは 0 で終わる" 0 $?
+expect "ST-2 記入済みサンプルの違反は 0 件" has "NG: 0件" "$out"
+
+out=$(python3 "$STCHECK" "$STBAD" 2>&1)
+expect_rc "ST-3 不良例は 1 で終わる" 1 $?
+expect "ST-4 不良例の欠けた章を出す" has "必須の章「リスク」がありません" "$out"
+expect "ST-5 不良例の空欄を出す" has "環境の表の1行目で「本番との差異」が空です" "$out"
+expect "ST-6 不良例の定量化されていない入場基準を出す" has "入退場基準「CR-001」の基準「環境が十分に整っていること」に数値と単位または件数" "$out"
+expect "ST-7 不良例の障害管理の数値不足を出す" has "障害管理の重大度「1」の「初動連絡」「速やかに連絡」に時間または営業日の数値" "$out"
+
+# st_variant <名前> <sed の式>: 記入済みサンプルを sed で1か所壊して検査する
+st_variant() {
+  sed -e "$2" "$STSAMPLE" > "$work/st-$1.md"
+  python3 "$STCHECK" "$work/st-$1.md" 2>&1
+}
+
+out=$(st_variant no-entry-exit 's/^## 入退場基準$/## 開始と終了の基準/')
+expect_rc "ST-8 必須の見出しを変えると 1 で終わる" 1 $?
+expect "ST-9 必須の見出しの欠落を出す" has "必須の章「入退場基準」がありません" "$out"
+
+out=$(st_variant vague-criterion 's#^| CR-001 | 入場 | [^|]*|#| CR-001 | 入場 | 環境が十分に整っていること |#')
+expect_rc "ST-10 数値でない入場基準は 1 で終わる" 1 $?
+expect "ST-11 数値でない入場基準を出す" has "入退場基準「CR-001」の基準「環境が十分に整っていること」に数値と単位または件数" "$out"
+
+out=$(st_variant empty-environment 's#| 本番は DB 2 台構成だが試験環境は 1 台。データ量は本番の 80% |#|  |#')
+expect_rc "ST-12 必須の表の空欄は 1 で終わる" 1 $?
+expect "ST-13 必須の表の空欄を出す" has "環境の表の1行目で「本番との差異」が空です" "$out"
+
+out=$(st_variant vague-incident 's/検出から 15 分以内にテスト責任者と開発責任者へ連絡/速やかに連絡/')
+expect_rc "ST-14 数値でない初動連絡は 1 で終わる" 1 $?
+expect "ST-15 数値でない初動連絡を出す" has "障害管理の重大度「1」の「初動連絡」「速やかに連絡」に時間または営業日の数値" "$out"
+
+out=$(st_variant reversed-schedule 's/^| 機能・画面・権限テスト | 2026-08-03 | 2026-08-14 |/| 機能・画面・権限テスト | 2026-08-15 | 2026-08-14 |/')
+expect_rc "ST-16 開始日が終了日より後なら 1 で終わる" 1 $?
+expect "ST-17 日程の前後関係を出す" has "開始日「2026-08-15」が終了日「2026-08-14」より後です" "$out"
+
+out=$(st_variant schedule-period-start 's/^| 環境とデータ準備 | 2026-07-27 |/| 環境とデータ準備 | 2026-07-28 |/')
+expect_rc "ST-17b スケジュールの最初の開始日がテスト期間とずれると 1 で終わる" 1 $?
+expect "ST-17c テスト期間と日程の両端のずれを出す" has "スケジュールの最初の開始日「2026-07-28」がテスト期間の開始日「2026-07-27」と一致しません" "$out"
+
+out=$(st_variant testcase-total-mismatch 's/計画したテストケース 18 件の実行結果/計画したテストケース 17 件の実行結果/')
+expect_rc "ST-17d テストケース総数と種別の合計がずれると 1 で終わる" 1 $?
+expect "ST-17e テストケース件数のずれを出す" has "テスト種別表の合計 239 件が一致しません" "$out"
+
+out=$(st_variant dependency-overlap 's/^| 外部連携テスト | 2026-08-17 |/| 外部連携テスト | 2026-08-14 |/')
+expect_rc "ST-17f 依存工程の終了日より後でない開始なら 1 で終わる" 1 $?
+expect "ST-17g 依存工程との日程の矛盾を出す" has "依存する工程「機能・画面・権限テスト」の終了日「2026-08-14」より後ではありません" "$out"
+
+out=$(st_variant data-not-ready 's/個人情報を含まない | 2026-07-31 |/個人情報を含まない | 2026-08-04 |/')
+expect_rc "ST-17h データの利用開始日前に始めるなら 1 で終わる" 1 $?
+expect "ST-17i データ準備日との矛盾を出す" has "依存するテストデータ「DAT-004」の利用開始日「2026-08-04」以降ではありません" "$out"
+
+out=$(st_variant environment-not-ready 's/試験用チャット | 2026-08-10 |/試験用チャット | 2026-08-28 |/')
+expect_rc "ST-17j 環境の準備完了日前に始めるなら 1 で終わる" 1 $?
+expect "ST-17k 環境準備日との矛盾を出す" has "依存する環境「ENV-003」の準備完了日「2026-08-28」以降ではありません" "$out"
+
+cp "$STSAMPLE" "$work/st-placeholder.md"
+printf '
+連絡先は <連絡先> に設定する。TODO
+' >> "$work/st-placeholder.md"
+out=$(python3 "$STCHECK" "$work/st-placeholder.md" 2>&1)
+expect_rc "ST-18 置き換え印と TODO が残ると 1 で終わる" 1 $?
+expect "ST-19 置き換え印を出す" has "未記入の印「<連絡先>」が残っています" "$out"
+expect "ST-20 TODO を出す" has "未記入の印「TODO」が残っています" "$out"
+
+out=$(python3 "$STCHECK" "$STTEMPLATE" 2>&1)
+expect_rc "ST-21 テンプレートは未記入のため 1 で終わる" 1 $?
+expect "ST-22 テンプレートに必須の10章がそろっている" not "必須の章" "$out"
+expect "ST-23 テンプレートの置き換え印を出す" has "未記入の印「<計画名>」が残っています" "$out"
+expect "ST-24 時間を含む置き換え印を出す" has "未記入の印「<15 分以内の連絡先>」が残っています" "$out"
+expect "ST-25 テンプレートの説明文の消し忘れを出す" has "テンプレートの書き方の説明 (行頭が「>」の引用) が残っています" "$out"
+
+# st_case <番号> <説明> <sed の式> <終了コード> <出力に含む文字列>: 記入済みサンプルを書き換えて検査する
+st_case() {
+  local out rc
+  out=$(st_variant "case-$1" "$3")
+  rc=$?
+  expect_rc "ST-$1 $2の終了コードは $4" "$4" "$rc"
+  expect "ST-$1 $2の出力" has "$5" "$out"
+}
+st_case 27 "空行で途切れた表" '/^| TR-005 /i\
+\
+' 1 "見出しの行と区切りの行 (|---|) がありません"
+st_case 28 "列の足りない2つ目の表" '/^## 対象外範囲$/i\
+| 範囲ID | 機能・対象 |\
+|---|---|\
+| TR-001 | 追加の機能 |\
+' 1 "必須の列「テスト観点」、「優先度」、「根拠」がありません"
+st_case 29 "未定の計画名" 's/^| 計画名 | .*/| 計画名 | 【未定】 |/' 1 "計画の前提の表の「計画名」が「【未定】」です"
+st_case 30 "本文の参照切れ" 's/^| CR-001 | 入場 | 環境 ENV-001 と ENV-002/| CR-001 | 入場 | 環境 ENV-001 と ENV-99/' 1 "参照した ID「ENV-99」が、章「環境」の表にありません"
+st_case 31 "どの種別も扱わない範囲" 's/TR-001 から TR-003、TR-006 を/TR-001 から TR-003 を/' 1 "範囲ID「TR-006」を、どのテスト種別も参照していません"
+st_case 32 "逆向きの未解決障害数" 's/重大度1・2 の未解決障害が 0 件/重大度1・2 の未解決障害が 5 件以上/' 1 "「5 件以上」の向きが逆か、ありません"
+st_case 33 "0 分以内の初動連絡" 's/検出から 15 分以内に/検出から 0 分以内に/' 1 "の時間が 0 です"
+st_case 34 "テストの終了前の退場判定" '/^| 退場判定と残課題整理 /{ s/2026-09-03/2026-08-01/; s/| [^|]* |$/| すべてのテスト工程 |/; }' 1 "依存する工程「運用・性能関連テスト」の終了日「2026-09-02」より後ではありません"
+st_case 35 "実務で使う表記" 's/重大度1・2 の未解決障害が 0 件/重大度1・2 の未解決障害がゼロ/; s/検出から 15 分以内/検出から １５ 分以内/; s/^障害票の置き場:/- **障害票の置き場**:/; s/2026-07-27 から 2026-09-09/2026-07-27～2026-09-09/' 0 "NG: 0件"
+
+python3 "$STCHECK" "$work/no-such-system-test-plan.md" > /dev/null 2>&1
+expect_rc "ST-26 計画書がなければ 2 で終わる" 2 $?
 
 echo
 echo "PASS ${pass} / FAIL ${fail}"
