@@ -7,7 +7,7 @@ mamezou が公開している AI エージェント向けの Skill・エージ�
 | [harness-ja](plugins/harness-ja/) | hook + Skill | クラウド変更コマンド(az / aws / cdk)は、手順書の Read と `[change-go: <案件>]` だけの行がなければ実行させない。`.claude/` 配下の書き換えは、`[harness-go]` だけの行がなければ実行させない。人に届く送信・投稿のツールは既定で止め、送付文面の内部パスやローカル拡張子も止める。正式資料向けの語彙・日付検査は任意。hook の変更案を、過去の会話の記録で試してから入れる道具を含む。変更後の自己検証 Skill と脅威モデル・安全境界文書の導入 Skill を含む |
 | [architecture-diagram](plugins/architecture-diagram/) | Skill | 構成図を draw.io で描くときの手順・原則・チェックリスト・テンプレート(AWS / Azure / ハイブリッド / オンプレミス)と、図の検査スクリプト |
 | [pptx-design](plugins/pptx-design/) | Skill | PowerPoint(.pptx)の視覚設計・ネイティブ図表・変形(Morph)と微小距離アニメーション制御・見せる資料から配る資料への変換・Copilot in PowerPoint 用カスタムスキル出力 |
-| [docs-tools](plugins/docs-tools/) | エージェント + Skill | 文書作業の分担。差分レビュー・リポジトリ調査の読み取り専用エージェント、長い資料の構成の骨子と点検、設計判断の記録(ADR)の作成と検査 (`adr-writer`)、個人を責めない (blameless) 形式の障害報告書 (ポストモーテム) の作成と構成検査 (`write-postmortem`)、障害対応・オンコール・エスカレーション用の運用 Runbook の作成と構成検査 (`runbook-writer`)、構成図や設計書からの脅威モデリング報告書の作成と検査 (`threat-model-writer`)、非機能要件定義書の作成と記入漏れ・曖昧表現の検査 (`nfr-writer`)、監視・SLO設計書の作成と構成検査 (`observability-design`)、システム移行・リリース切り替えのカットオーバー計画書の作成と構成検査 (`cutover-plan`)、性能・負荷試験計画書の作成と必須項目・数値基準の検査 (`performance-test-plan`)、REST API 設計書の作成と対応漏れ・矛盾の検査 (`api-design-writer`)、システムテスト全体計画書の作成と入退場基準・必須項目の検査 (`system-test-plan`)、計画の図解ページ作成、送付文面の実例利用と型と送付前チェック、作業ログ、前のセッションの会話の記録の検索、Codex CLI / Antigravity CLI (Gemini) へのクロスレビュー依頼 |
+| [docs-tools](plugins/docs-tools/) | エージェント + Skill | 文書作業の分担。差分レビュー・リポジトリ調査の読み取り専用エージェント、長い資料の構成の骨子と点検、設計判断の記録(ADR)の作成と検査 (`adr-writer`)、個人を責めない (blameless) 形式の障害報告書 (ポストモーテム) の作成と構成検査 (`write-postmortem`)、障害対応・オンコール・エスカレーション用の運用 Runbook の作成と構成検査 (`runbook-writer`)、構成図や設計書からの脅威モデリング報告書の作成と検査 (`threat-model-writer`)、業務フロー・機能要件・非機能要件・制約条件をまとめた要件定義書の作成と検査 (`requirements-writer`)、非機能要件定義書の作成と記入漏れ・曖昧表現の検査 (`nfr-writer`)、監視・SLO設計書の作成と構成検査 (`observability-design`)、システム移行・リリース切り替えのカットオーバー計画書の作成と構成検査 (`cutover-plan`)、性能・負荷試験計画書の作成と必須項目・数値基準の検査 (`performance-test-plan`)、REST API 設計書の作成と対応漏れ・矛盾の検査 (`api-design-writer`)、システムテスト全体計画書の作成と入退場基準・必須項目の検査 (`system-test-plan`)、計画の図解ページ作成、送付文面の実例利用と型と送付前チェック、作業ログ、前のセッションの会話の記録の検索、Codex CLI / Antigravity CLI (Gemini) へのクロスレビュー依頼 |
 | [sdd](plugins/sdd/) | Skill | 実務フルスタックの仕様駆動開発(SDD)。案件規模に応じた3段階ティア(Lite / Standard / Enterprise)の初期化と進行ガイド (`sdd-init`)、機能要件・受け入れ条件定義書の作成と検査 (`req-writer`)、軽量1枚版と詳細ハブ版を備えた技術設計書の作成と検査 (`design-writer`)、データモデル・ER図・状態遷移設計書の作成と検査 (`data-design-writer`)、スコープ宣言と依存DAG検査を備えた実装タスク分解 (`task-planner`)、文書間トレーサビリティ・数値逆転・テストAC証跡・契約境界Git差分の横断検査 (`sdd-check`) |
 
 hook は操作と応答を検査して止める道具、Skill は作業のときに読み込まれる知識、エージェントは調査やレビューを引き受ける読み取り専用の分担先です。
@@ -61,6 +61,7 @@ cp -r mamezou-agent-kit/plugins/docs-tools/skills/adr-writer .github/skills/adr-
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/write-postmortem .github/skills/write-postmortem
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/runbook-writer .github/skills/runbook-writer
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/threat-model-writer .github/skills/threat-model-writer
+cp -r mamezou-agent-kit/plugins/docs-tools/skills/requirements-writer .github/skills/requirements-writer
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/nfr-writer .github/skills/nfr-writer
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/cutover-plan .github/skills/cutover-plan
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/observability-design .github/skills/observability-design
@@ -96,6 +97,25 @@ python3 .agents/skills/sdd-check/scripts/sdd-check.py docs/sdd.json --code --dif
 ```
 
 詳細は `plugins/sdd/README.md` を参照してください。
+
+### 要件定義書の作成(docs-tools の requirements-writer)
+
+`requirements-writer` は、業務フローから機能要件、非機能要件、制約条件までを、発注側と開発側が合意できる1本の要件定義書にまとめる Skill です。
+テンプレート(`templates/requirements.md`)を複製して、目的と範囲・利用者と関係者・用語定義・業務フロー・機能要件・非機能要件・制約条件・未確認事項の8章を埋めます。
+架空のビル管理会社の設備点検報告システムを題材にした記入済みサンプル(`samples/inspection-report-sample.md`)が、書き方の見本になります。
+書き終えたら、同梱の検査スクリプトで、必須の章の欠落、「適宜」「可能なら」「高速」などの曖昧な表現、測定できない目標値、未定義の用語とアクター、ID の参照切れを確かめます。
+置き場と呼び方は他の Skill と同じで、Claude Code では `/docs-tools:requirements-writer` で呼びます。
+
+非機能要件だけを詳しく決めるときは `nfr-writer`、受け入れ条件を個別の ID で管理してテストまで追跡するときは `sdd` プラグインの `req-writer` を使います。
+
+```sh
+# 例: Codex / Antigravity 向けにプロジェクトへ置き、書いた要件定義書を検査する
+mkdir -p .agents/skills
+cp -r mamezou-agent-kit/plugins/docs-tools/skills/requirements-writer .agents/skills/requirements-writer
+python3 .agents/skills/requirements-writer/scripts/requirements-check.py docs/requirements/requirements-inspection.md
+```
+
+検出できることとできないことは、`plugins/docs-tools/skills/requirements-writer/SKILL.md` の「検査スクリプト」の節にあります。
 
 ### 非機能要件定義書の作成(docs-tools の nfr-writer)
 

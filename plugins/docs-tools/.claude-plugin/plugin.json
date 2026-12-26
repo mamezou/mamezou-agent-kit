@@ -1,12 +1,12 @@
 {
   "name": "docs-tools",
-  "version": "0.12.1",
-  "description": "日本語の文書作業を分担するエージェントと Skill。レビュー、リポジトリ調査、長い資料の構成と作成、設計判断の記録 (ADR) の作成と検査 (adr-writer)、blameless 形式の障害報告書 (ポストモーテム) の作成と構成検査 (write-postmortem)、障害対応・オンコール・エスカレーション用の運用 Runbook の作成と構成検査 (runbook-writer)、構成図や設計書からの脅威モデリング報告書の作成と検査 (threat-model-writer)、非機能要件定義書の作成と記入漏れ・曖昧表現の検査 (nfr-writer)、サービスのメトリクス・ログ・トレース、アラート重大度と通知先、SLO/エラーバジェット、ダッシュボードを定義する監視・SLO設計書の作成と構成検査 (observability-design)、システム移行・リリース切り替えのカットオーバー計画書の作成と構成検査 (cutover-plan)、性能・負荷試験計画書の作成と必須項目・数値基準の検査 (performance-test-plan)、REST API 設計書の作成と対応漏れ・矛盾の検査 (api-design-writer)、システム開発案件の全体システムテスト計画書の作成と入退場基準・未記入欄の検査 (system-test-plan)、送付文面の作成と送付前チェック、作業ログ、前のセッションの会話の記録の検索、外部 CLI へのクロスレビュー依頼",
+  "version": "0.13.0",
+  "description": "日本語の文書作業を分担するエージェントと Skill。レビュー、リポジトリ調査、長い資料の構成と作成、設計判断の記録 (ADR) の作成と検査 (adr-writer)、blameless 形式の障害報告書 (ポストモーテム) の作成と構成検査 (write-postmortem)、障害対応・オンコール・エスカレーション用の運用 Runbook の作成と構成検査 (runbook-writer)、構成図や設計書からの脅威モデリング報告書の作成と検査 (threat-model-writer)、業務フロー・機能要件・非機能要件・制約条件をまとめた要件定義書の作成と曖昧表現・測定できない基準・参照切れの検査 (requirements-writer)、非機能要件定義書の作成と記入漏れ・曖昧表現の検査 (nfr-writer)、サービスのメトリクス・ログ・トレース、アラート重大度と通知先、SLO/エラーバジェット、ダッシュボードを定義する監視・SLO設計書の作成と構成検査 (observability-design)、システム移行・リリース切り替えのカットオーバー計画書の作成と構成検査 (cutover-plan)、性能・負荷試験計画書の作成と必須項目・数値基準の検査 (performance-test-plan)、REST API 設計書の作成と対応漏れ・矛盾の検査 (api-design-writer)、システム開発案件の全体システムテスト計画書の作成と入退場基準・未記入欄の検査 (system-test-plan)、送付文面の作成と送付前チェック、作業ログ、前のセッションの会話の記録の検索、外部 CLI へのクロスレビュー依頼",
   "author": {
     "name": "mamezou"
   },
   "homepage": "https://github.com/mamezou/mamezou-agent-kit",
   "repository": "https://github.com/mamezou/mamezou-agent-kit",
   "license": "Apache-2.0",
-  "keywords": ["japanese", "documents", "review", "drafting", "adr", "postmortem", "runbook", "threat-model", "non-functional-requirements", "cutover", "migration", "observability", "slo", "monitoring", "performance-test", "load-test", "api-design", "rest-api", "system-test", "test-plan"]
+  "keywords": ["japanese", "documents", "review", "drafting", "adr", "postmortem", "runbook", "threat-model", "requirements", "non-functional-requirements", "cutover", "migration", "observability", "slo", "monitoring", "performance-test", "load-test", "api-design", "rest-api", "system-test", "test-plan"]
 }

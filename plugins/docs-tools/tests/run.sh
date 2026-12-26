@@ -31,6 +31,8 @@
 # skills/system-test-plan/ の記入済みサンプルとテンプレート、tests/fixtures/system-test-bad.md、記入済みサンプルから
 # 必須の章・空欄・入退場基準の定量性・テストケース件数の整合・障害管理の数値・テスト期間と日程の両端・ID の参照を壊した文書と、
 # 未記入の印を足した文書を system-test-check.py に通す。細かい組み合わせは test_system_test_check.py で見る。
+# skills/requirements-writer/ の記入済みサンプルとテンプレート、tests/fixtures/requirements-bad.md、記入済みサンプルから
+# 必須の章・目標値・用語・ID の参照を壊した文書を requirements-check.py に通す。細かい組み合わせは test_requirements_check.py で見る。
 # 末尾に PASS / FAIL 件数を出し、FAIL が 1 件でもあれば exit 1。
 #
 # 使い方: bash tests/run.sh   (リポジトリ内のどのディレクトリからでも実行できる)
@@ -1149,6 +1151,47 @@ st_case 35 "実務で使う表記" 's/重大度1・2 の未解決障害が 0 件
 
 python3 "$STCHECK" "$work/no-such-system-test-plan.md" > /dev/null 2>&1
 expect_rc "ST-26 計画書がなければ 2 で終わる" 2 $?
+
+# --- requirements-check.py ---
+# 記入済みサンプルが合格し、tests/fixtures/requirements-bad.md と、記入済みサンプルから必須の章・目標値・
+# 用語・ID の参照を壊した文書が不合格 (終了コード 1) になることを確かめる
+RQCHECK="$ROOT/skills/requirements-writer/scripts/requirements-check.py"
+RQSAMPLE="$ROOT/skills/requirements-writer/samples/inspection-report-sample.md"
+RQTEMPLATE="$ROOT/skills/requirements-writer/templates/requirements.md"
+RQBAD="$SCRIPT_DIR/fixtures/requirements-bad.md"
+for f in "$RQCHECK" "$RQSAMPLE" "$RQTEMPLATE" "$RQBAD"; do
+  if [[ ! -f "$f" ]]; then
+    echo "ファイルが見つかりません: $f" >&2
+    exit 1
+  fi
+done
+
+out=$(python3 "$RQCHECK" "$RQBAD" 2>&1)
+expect_rc "RQ-1 不良例は 1 で終わる" 1 $?
+expect "RQ-1 不良例の違反の件数" has "NG: 14件" "$out"
+
+out=$(python3 "$RQCHECK" "$RQTEMPLATE" 2>&1)
+expect_rc "RQ-2 テンプレートは未記入のため 1 で終わる" 1 $?
+expect "RQ-2 テンプレートに必須の8章がそろっている" not "必須の章" "$out"
+
+python3 "$RQCHECK" "$work/no-such-requirements.md" > /dev/null 2>&1
+expect_rc "RQ-3 要件定義書がなければ 2 で終わる" 2 $?
+
+# rq_case <番号> <説明> <sed の式> <終了コード> <出力に含む文字列>: 記入済みサンプルを書き換えて検査する
+rq_case() {
+  local out rc
+  sed -e "$3" "$RQSAMPLE" > "$work/rq-$1.md"
+  out=$(python3 "$RQCHECK" "$work/rq-$1.md" 2>&1)
+  rc=$?
+  expect_rc "RQ-$1 $2の終了コードは $4" "$4" "$rc"
+  expect "RQ-$1 $2の出力" has "$5" "$out"
+}
+rq_case 4 "記入済みサンプル" '' 0 "NG: 0件"
+rq_case 5 "必須の章の欠落" 's/^## 制約条件$/## 前提/' 1 "必須の章「制約条件」がありません"
+rq_case 6 "判断を任せる表現" 's/5 枚まで登録でき、/適宜、5 枚まで登録でき、/' 1 "「受け入れ基準」に曖昧な表現「適宜」"
+rq_case 7 "数値の無い目標値" 's/| 95 パーセンタイルで 2 秒以内 |/| 高速 |/' 1 "目標値「高速」に、測定できる単位付きの数値がありません"
+rq_case 8 "用語の定義漏れ" '/^| 差し戻し | /d' 1 "用語「差し戻し」が、用語定義の表にありません"
+rq_case 9 "参照切れ" 's/BF-004、CON-004/BF-004、CON-099/' 1 "参照した ID「CON-099」が、どの表にも定義されていません"
 
 echo
 echo "PASS ${pass} / FAIL ${fail}"
