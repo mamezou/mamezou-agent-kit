@@ -25,6 +25,9 @@
 # 必須の章・想定同時利用者数・シナリオ比率・合格基準の数値を壊した文書と、未記入の印を足した文書を
 # performance-test-check.py に通す。分けた表、「未定」の書き方、中断の条件、合格判定、ID の参照切れ、合格の向きと範囲、開放型、
 # リスクなし、実務で使う単位の表記も確かめ、細かい組み合わせは test_performance_test_check.py で見る。
+# skills/api-design-writer/ の完成サンプルとテンプレート、tests/fixtures/api-design-bad.md、完成サンプルから詳細定義・
+# エラーコードの定義・ステータス・認可・ロール・パスパラメーター・ページング・冪等性の方針を壊した文書を api-design-check.py に通し、終了コードと違反の文言を確かめる。
+# 分けた表と「未定」の細かい組み合わせは test_api_design_check.py で見る。
 # skills/system-test-plan/ の記入済みサンプルとテンプレート、tests/fixtures/system-test-bad.md、記入済みサンプルから
 # 必須の章・空欄・入退場基準の定量性・テストケース件数の整合・障害管理の数値・テスト期間と日程の両端を壊した文書と、
 # 未記入の印を足した文書を system-test-check.py に通す。細かい組み合わせは test_system_test_check.py で見る。
@@ -971,6 +974,66 @@ pt_case 43 "100% を超えるエラー率" '/^| PC-001 /s/0.1% 未満/150% 未�
 pt_case 44 "0 人の同時利用者数" 's/^| 想定同時利用者数 | 600 人 /| 想定同時利用者数 | 0 人 /' 1 "が 0 です"
 pt_case 45 "定常負荷時間より長い測定区間" '/^| PC-001 /s/中央 50 分/90 分/' 1 "定常負荷時間より長くなっています"
 pt_case 46 "実施予定日より後の最終更新日" 's/^| 最終更新日 | .*/| 最終更新日 | 2026-07-19 |/' 1 "実施予定日「2026-07-18」より後です"
+
+# --- api-design-check.py ---
+# 完成サンプルが合格し、tests/fixtures/api-design-bad.md と、完成サンプルを1か所ずつ壊した文書が不合格 (終了コード 1) になることを確かめる
+ADCHECK="$ROOT/skills/api-design-writer/scripts/api-design-check.py"
+ADSAMPLE="$ROOT/skills/api-design-writer/samples/equipment-booking-sample.md"
+ADTEMPLATE="$ROOT/skills/api-design-writer/templates/api-design.md"
+ADBAD="$SCRIPT_DIR/fixtures/api-design-bad.md"
+for f in "$ADCHECK" "$ADSAMPLE" "$ADTEMPLATE" "$ADBAD"; do
+  if [[ ! -f "$f" ]]; then
+    echo "ファイルが見つかりません: $f" >&2
+    exit 1
+  fi
+done
+
+out=$(python3 "$ADCHECK" "$ADBAD" 2>&1)
+expect_rc "AD-1 不良例は 1 で終わる" 1 $?
+expect "AD-1 不良例の違反の件数" has "NG: 21件" "$out"
+
+out=$(python3 "$ADCHECK" "$ADTEMPLATE" 2>&1)
+expect_rc "AD-2 テンプレートは未記入のため 1 で終わる" 1 $?
+expect "AD-2 テンプレートに必須の9章がそろっている" not "必須の章" "$out"
+
+python3 "$ADCHECK" "$work/no-such-api-design.md" > /dev/null 2>&1
+expect_rc "AD-3 設計書がなければ 2 で終わる" 2 $?
+
+# ad_case <番号> <説明> <sed の式> <終了コード> <出力に含む文字列>: 完成サンプルを書き換えて検査する
+ad_case() {
+  local out rc
+  sed -e "$3" "$ADSAMPLE" > "$work/ad-$1.md"
+  out=$(python3 "$ADCHECK" "$work/ad-$1.md" 2>&1)
+  rc=$?
+  expect_rc "AD-$1 $2の終了コードは $4" "$4" "$rc"
+  expect "AD-$1 $2の出力" has "$5" "$out"
+}
+AD_SPLIT='/^| API-008 | DELETE /i\
+\
+| 操作ID | メソッド | パス | 概要 | 認可 |\
+|---|---|---|---|---|'
+ad_case 4 "完成サンプル" '' 0 "NG: 0件"
+ad_case 5 "詳細定義の漏れ" '/^### API-008 /,/^## エラー体系$/ { /^## エラー体系$/!d; }' 1 "エンドポイント「API-008」の詳細定義が"
+ad_case 6 "一覧の漏れ" '/^| API-008 | DELETE /d' 1 "詳細定義「API-008」がエンドポイント一覧にありません"
+ad_case 7 "エラーコードの定義の漏れ" '/^| `RESERVATION_CONFLICT` | 409 /d' 1 "エラーコード「RESERVATION_CONFLICT」がエラー体系の表に定義されていません"
+ad_case 8 "認可の空欄" '/^| API-003 | POST /s/| 備品管理者 |$/|  |/' 1 "「API-003」の「認可」が空です"
+ad_case 9 "未定の認可" '/^| API-003 | POST /s/| 備品管理者 |$/| 未定（後日決定） |/' 1 "「API-003」の「認可」が未設定です"
+ad_case 10 "冪等性の方針の漏れ" '/^| API-008 | 取り消し/d' 1 "更新系の操作「API-008」(DELETE) の方針が"
+ad_case 11 "分けた表" "$AD_SPLIT" 0 "NG: 0件"
+ad_case 12 "分けた2つ目の表の未定の認可" "$AD_SPLIT"$'\n''/^| API-008 | DELETE /s/|[^|]*|$/| 未定 |/' 1 "「API-008」の「認可」が未設定です"
+ad_case 13 "列の足りない分けた表" '/^## リクエスト\/レスポンス定義$/i\
+| 操作ID | メソッド |\
+|---|---|\
+| API-008 | DELETE |\
+' 1 "エンドポイント一覧の表に必須の列「パス」、「概要」、「認可」がありません"
+ad_case 14 "説明付きのハイフンの認可" '/^| API-003 | POST /s/| 備品管理者 |$/| - (後で決める) |/' 1 "「API-003」の「認可」が未設定です"
+ad_case 15 "未定の状態" '/^| Q-002 /s/| 確認中 |$/| 未定 |/' 1 "未確認事項「Q-002」の「状態」が未設定です"
+ad_case 16 "概要の欄の参照切れ" 's/| 備品を登録する |/| API-099 の結果を返す |/' 1 "存在しない操作ID「API-099」を参照しています"
+ad_case 17 "未定義のロール" '/^| API-003 | POST /s/| 備品管理者 |$/| 備品管理者、監査担当 |/' 1 "認可の「監査担当」が、認証認可の表のロールにありません"
+ad_case 18 "エラー体系と違うステータス" 's/412 の `VERSION_MISMATCH`/409 の `VERSION_MISMATCH`/' 1 "ステータス 409 が、エラー体系の表の 412 と違います"
+ad_case 19 "パスパラメーターの漏れ" '/^| `item_id` | パス /s/| パス |/| クエリ |/' 1 "パスの変数「{item_id}」が、リクエストの表にありません"
+ad_case 20 "ページングの方式の食い違い" 's/^方式: カーソル方式.*/方式: オフセット方式/' 1 "方式「オフセット方式」と合いません"
+ad_case 21 "ボディなしの書き方" 's/204 を返す。本文なし。/204 No Content を返す。レスポンスボディはない。/' 0 "NG: 0件"
 
 
 # --- system-test-check.py ---
