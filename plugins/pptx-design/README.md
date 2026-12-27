@@ -59,10 +59,11 @@ PowerPoint（Web 版など）の Microsoft 365 Copilot に登録するカスタ�
 | `assets/copilot-skill-template/slide-polish/SKILL.md` | PowerPoint（Web 版）へそのまま ZIP 化して登録できる Copilot 用カスタムスキルのひな形 |
 | `scripts/morph_helper.py` | `!!` ペアと画面外退避・孤立アニメーション参照の検査（`verify`）、変形トランジション注入（`inject-morph`）、イージングと秒数の補正（`tune-timing`）、Copilot 用スキル ZIP 作成（`pack-copilot-skill`） |
 | `scripts/flatten_handout.py` | 見せる資料（変形・アニメーション付き `.pptx`）から中間フレーム畳み込み・ノート統合・画面外図形除去・アニメーション除去を行い、配る静的 `.pptx` を出力する |
-| `scripts/render_qa.py` | 全スライドの PNG 画像書き出し（Windows は PowerPoint COM、Linux / macOS は LibreOffice + `pdftoppm`）、`draft-precheck --slides` 用のテキスト抽出、および各ページの題（句読点混入・25字超・数の予告・説明文構造・動詞末偏り）の自動検査（通常は標準エラーに `WARN` を出して終了コードを維持し、`--strict-titles` 指定時は出力完了後に終了コード 1 を返す） |
+| `scripts/render_qa.py` | 全スライドの PNG 画像書き出し（Windows は PowerPoint COM、Linux / macOS は LibreOffice + `pdftoppm`）、`draft-precheck --slides` 用のテキスト抽出、各ページの題（句読点混入・25字超・数の予告・説明文構造・動詞末偏り）および実描画の改行・折り返し（行末1文字落ち・禁則崩れ・読点直後の切れ端・単語や文節途中の自動折り返し）の自動検査（通常は標準エラーに `WARN` を出して終了コードを維持し、`--strict` / `--strict-titles` / `--strict-line-breaks` 指定時は出力完了後に終了コード 1 を返す） |
 | `scripts/ooxml_check.py` | 明示指定したフォント・文字サイズ、互換名前空間、`grid:` 名の固定枠のページ間整合を検査する。違反時は終了コード 1、入力の読み取り失敗時は 2 |
 | `tests/test_ooxml_check.py` | 合成 OOXML パッケージによる正常系・異常系・境界値と CLI 終了コード、既存スクリプトの名前空間保存の回帰テスト |
 | `tests/test_render_qa_titles.py` | 題の検査の回帰テスト。合成した `.pptx` を使い、ネットワークも PowerPoint も使わない。リポジトリの直下から `python3 -m pytest plugins/pptx-design/tests` で実行する（`pytest` が要る） |
+| `tests/test_render_qa_line_breaks.py` | 実描画の改行・折り返し検査の回帰テスト。合成した `.pptx` と `pdftotext -bbox-layout` 形式の XML を使い、ネットワークも LibreOffice も使わずに全ルール・表セル・グループ図形・CLI オプションを検証する |
 
 ## 題の検査
 
@@ -93,6 +94,28 @@ WARN [title]: Slide 02 題が「条件・理由 → 結論」の説明文にな�
 - 「〜する」「〜決める」などの動詞末は、題のあるページが4枚以上で、その6割以上を占めるときに指摘する。一部を体言止めに直す
 - 2枚以上の資料では、1枚目を表紙とみなして検査しない
 - 題が空のページと、題を見つけられないページは指摘しない。題の抜けは画像で確かめる
+
+## 改行・折り返しの検査
+
+`render_qa.py` で画像を書き出すと（または `--text-only --pdf` で書き出し済み PDF を渡すと）、OOXML 上の段落・明示改行（`<a:p>` / `<a:br/>`）と `pdftotext -bbox-layout` の実描画行を突き合わせ、意図しない折り返し崩れを自動検査する。自動書き出し時の作業用 PDF は一時ディレクトリに作成されるため、`--out-dir` 内の既存 PDF を削除・上書きしない。`--strict-line-breaks`（または題の検査も合わせた `--strict`）を付けると、指摘が1件でもあれば終了コード 1 を返す。
+
+```sh
+python3 plugins/pptx-design/scripts/render_qa.py slides.pptx --out-dir out --strict
+python3 plugins/pptx-design/scripts/render_qa.py slides.pptx --out-dir out --text-only --pdf out/slides.pdf --strict-line-breaks
+```
+
+標準エラーには `WARN [line-break]: Slide 02 ...` の形式で出力される。空白・スラッシュ・句読点位置での自然な折り返し、画面外（`x = 36 cm` 等）へ退避した変形用図形、縦書き枠（`a:bodyPr/@vert`・`a:tcPr/@vert`）、非表示スライド（`show="0"` / `"false"`）、文字ランが等幅コード書体の段落は指摘しない。`<a:br/>` による明示改行は原則として意図した改行位置として尊重するが、句読点・閉じ括弧を行頭に置く禁則違反と、助詞・区切り記号の後ではない行末1文字落ち（例：`…設定を確<a:br/>認`。`判定結果は<a:br/>可` は許容）は指摘する。
+
+別パーツにあるグラフ（`ppt/charts/*.xml`）・SmartArt（`ppt/diagrams/*.xml`）や、保存時と描画時で値が変わる動的フィールド（`<a:fld>`）は対象外。PDF 側で照合できない段落がある場合は `WARN [coverage]: Slide NN ...` を標準エラーに出すため、画像で目視確認する。入力 `.pptx` や指定 `--pdf` が読めない・ページ数が合わない場合、`--pdf` を `--text-only` なしで指定した場合、`--text-only` と `--strict` / `--strict-line-breaks` を `--pdf` なしで併用した場合、および `--pdf` 指定または厳格指定時に `pdftotext` がない場合、さらに厳格指定時（`--strict` / `--strict-line-breaks`）に対象段落の照合率が5割未満（別資料の PDF や文字抽出不能 PDF）の場合は終了コード 2 を返す（非厳格時は `WARN [coverage]` を出して終了コードを維持する）。
+
+| 分類 | 失敗例 | 修正例 |
+|---|---|---|
+| 行末1文字落ち | 最終行に句読点を除き1文字だけ残る（例：`…設定を確／認`、`…経由す／る。`） | 文節の切れ目で `<a:br/>` を入れるか、文言・枠幅を調整する |
+| 禁則位置での折り返し | 行末に開き括弧が残る、または行頭に句読点・閉じ括弧・小書き仮名・長音が落ちる（例：`…依頼(インフラ／）`） | 括弧で囲んだ語句ごと次行へ送るか、手前の文節で改行する |
+| 読点直後の切れ端 | 読点・句点の後ろに1文字、または語・文節途中で切れる2文字だけ残して自動折り返しされる（例：`…作成して、見せ／る範囲`） | 読点の直後で `<a:br/>` を入れる（`…確認し、次に／実行する` のような完結した2字副詞は許容） |
+| 英数字・単位の分断 | 空白のない英単語・識別子、または数値・接頭辞と単位・助数詞の途中で切れる（例：`Subscriptio／n境界`、`100／ms`、`2025／年`） | 単語や数値＋単位を一体で次行へ送るか、枠幅を広げる |
+| カタカナ語・漢字連続の分断 | カタカナ語や漢字連続箇所が枠端で自動分断される（例：`監視対象のサー／バー群`、`検証・開発環／境を設置`） | 文節の切れ目で明示改行を入れる（狭い枠で意図的に `<a:br/>` を入れた熟語は対象外） |
+| 文節途中の折り返し | 助詞や活用語尾が前の語から切り離されて次行頭に落ちる（例：`管理サーバ等／をすべて確認`、`設定を確認／しました。`） | 助詞・活用語尾までを前の行に含めて文節単位で改行する |
 
 ## OOXML の検査
 
@@ -178,7 +201,7 @@ python3 -m pytest plugins/pptx-design/tests -q
 
 - `morph_helper.py`、`flatten_handout.py`、および `render_qa.py --text-only` は `python3`（標準ライブラリのみ）で動作し、追加パッケージを必要としない
 - `ooxml_check.py` も `python3` の標準ライブラリのみを使う
-- `render_qa.py` による PNG 画像書き出しには、Windows では Microsoft PowerPoint、Linux / macOS では LibreOffice（`soffice`）と `pdftoppm`（poppler-utils）を使う
+- `render_qa.py` による PNG 画像書き出しには、Windows では Microsoft PowerPoint、Linux / macOS では LibreOffice（`soffice`）と `pdftoppm`（poppler-utils）を使う。実描画の改行・折り返し検査には poppler-utils に含まれる `pdftotext` を使う（Windows で改行検査を有効にする場合も poppler の `pdftotext` を `PATH` に通す）
 
 ## ライセンス
 
