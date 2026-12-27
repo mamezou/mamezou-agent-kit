@@ -27,7 +27,7 @@
     {
       "name": "ui-design",
       "source": "./plugins/ui-design",
-      "description": "徹底的な引き算で迷わず使える画面 UI を設計・実装・レビューするための Skill。意味のない色線・発光・グラデーション・絵文字アイコン・過剰バッジ・曖昧なボタン文言・根拠のない数字などの AI っぽい装飾を排する検査スクリプト付き",
+      "description": "画面モード（Operate / Persuade / Read）と用途別骨格プリセット・DESIGN.md トークン定義で設計の土台を固め、徹底的な引き算で迷わず使える画面 UI を設計・実装・レビューするための Skill。過剰装飾・曖昧文言・レイアウトシフトおよび DESIGN.md のスケール混在・WCAG コントラスト不足を検出する検査スクリプト付き",
       "category": "productivity"
     },
     {
