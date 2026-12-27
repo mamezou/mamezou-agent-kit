@@ -228,7 +228,26 @@ VOID_HTML_TAGS = {
     "wbr",
 }
 
-ALL_RULE_IDS = {f"UI{i:03d}" for i in range(1, 14)}
+ALL_RULE_IDS = {f"UI{i:03d}" for i in range(1, 17)}
+
+MODE_MAX_FONT_SIZES = {
+    "operate": 4,
+    "read": 5,
+    "persuade": 6,
+}
+
+DESIGN_TOKEN_GROUPS = {"colors", "typography", "spacing", "rounded", "motion", "components"}
+# ディレクトリ走査で UI トークン定義とみなすグループ。components は OpenAPI 等でも使われるため単独では根拠にしない
+DESIGN_VISUAL_GROUPS = DESIGN_TOKEN_GROUPS - {"components"}
+DESIGN_PLACEHOLDER_VALUES = {"TBD", "TODO", "FIXME", "XXX", "未定", "未記入", "要確認"}
+DESIGN_UNQUOTED_HEX_RE = re.compile(
+    r"^[ ]*([\"']?)[A-Za-z0-9_][A-Za-z0-9_.-]*\1:[ \t]+#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})(?:[ \t]|$)"
+)
+DESIGN_KV_RE = re.compile(r"^([\"']?)([A-Za-z0-9_][A-Za-z0-9_.-]*)\1:(?:[ \t]+(.*))?$")
+DESIGN_BLOCK_SCALAR_RE = re.compile(r"^[|>](?:[+-]?[1-9]?|[1-9][+-])$")
+DESIGN_FENCE_RE = re.compile(r"^[ ]{0,3}(`{3,}|~{3,})([ \t]*([^\s`~]+))?[ \t]*$")
+DESIGN_PLACEHOLDER_ANGLE_RE = re.compile(r"<[A-Za-z][^>\n]*>")
+DESIGN_REF_RE = re.compile(r"\{([^{}\s]+)\}")
 
 
 @dataclass(frozen=True)
@@ -1013,6 +1032,621 @@ def _is_modal_root(name_orig: str, name_low: str, role: str) -> bool:
     return False
 
 
+def _srgb_relative_luminance(rgb: Tuple[int, int, int]) -> float:
+    channels: List[float] = []
+    for c in rgb:
+        v = c / 255.0
+        channels.append(v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4)
+    return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+
+
+def _wcag_contrast_ratio(c1: Tuple[int, int, int], c2: Tuple[int, int, int]) -> float:
+    l1 = _srgb_relative_luminance(c1)
+    l2 = _srgb_relative_luminance(c2)
+    hi, lo = (l1, l2) if l1 >= l2 else (l2, l1)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def _parse_opaque_srgb(color_expr: str) -> Optional[Tuple[int, int, int]]:
+    """不透明な sRGB 色 (#RGB, #RRGGBB, rgb(...), black, white) を (r, g, b) に変換する。半透明や未知形式は None。"""
+    s = color_expr.strip().lower()
+    if s == "white":
+        return (255, 255, 255)
+    if s == "black":
+        return (0, 0, 0)
+    hm = re.fullmatch(r"#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})", s)
+    if hm:
+        h = hm.group(1)
+        if len(h) == 3:
+            return int(h[0] * 2, 16), int(h[1] * 2, 16), int(h[2] * 2, 16)
+        if len(h) == 4:
+            if h[3] != "f":
+                return None
+            return int(h[0] * 2, 16), int(h[1] * 2, 16), int(h[2] * 2, 16)
+        if len(h) == 6:
+            return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+        if len(h) == 8:
+            if h[6:8] != "ff":
+                return None
+            return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+    rm = re.fullmatch(
+        r"rgba?\(\s*(\d{1,3})\s*(?:,\s*|\s+)(\d{1,3})\s*(?:,\s*|\s+)(\d{1,3})(?:\s*(?:,|/)\s*([0-9.]+%?))?\s*\)",
+        s,
+    )
+    if rm:
+        r, g, b = int(rm.group(1)), int(rm.group(2)), int(rm.group(3))
+        if max(r, g, b) > 255:
+            return None
+        alpha_raw = rm.group(4)
+        if alpha_raw is not None:
+            alpha = float(alpha_raw[:-1]) / 100.0 if alpha_raw.endswith("%") else float(alpha_raw)
+            if alpha < 0.999:
+                return None
+        return (r, g, b)
+    return None
+
+
+def _strip_yaml_inline_comment(raw_val: str) -> Tuple[str, str]:
+    """YAML の値部分から引用符外の '# ...' コメントを分離し、(value_part, comment_part) を返す。"""
+    q: Optional[str] = None
+    escaped = False
+    for idx, ch in enumerate(raw_val):
+        if q is not None:
+            if escaped:
+                escaped = False
+            elif q == '"' and ch == "\\":
+                escaped = True
+            elif ch == q:
+                q = None
+            continue
+        if ch in ("'", '"'):
+            q = ch
+            continue
+        if ch == "#" and (idx == 0 or raw_val[idx - 1] in " \t"):
+            return raw_val[:idx].rstrip(), raw_val[idx:]
+    return raw_val.rstrip(), ""
+
+
+def _unquote_yaml_scalar(val: str) -> Optional[str]:
+    """YAML 単一行スカラーから引用符を外す。引用符が閉じていなければ None を返す。"""
+    s = val.strip()
+    if not s:
+        return ""
+    if s[0] == "'":
+        if len(s) < 2 or not s.endswith("'"):
+            return None
+        return s[1:-1].replace("''", "'")
+    if s[0] == '"':
+        if len(s) < 2 or not s.endswith('"'):
+            return None
+        return re.sub(r"\\(.)", lambda m: {"n": "\n", "t": "\t"}.get(m.group(1), m.group(1)), s[1:-1])
+    return s
+
+
+def _extract_design_md_yaml_blocks(
+    lines: Sequence[str],
+) -> Tuple[List[List[Tuple[int, str]]], bool]:
+    """DESIGN.md から YAML フロントマターと ```yaml コードブロックを ((line_no, line_text) リスト) として抽出する。
+
+    戻り値: (blocks, unclosed_frontmatter)
+    """
+    blocks: List[List[Tuple[int, str]]] = []
+    idx = 0
+    n = len(lines)
+
+    if n > 0 and lines[0].strip() == "---":
+        fm_block: List[Tuple[int, str]] = []
+        closed = False
+        idx = 1
+        while idx < n:
+            if lines[idx].strip() == "---":
+                closed = True
+                idx += 1
+                break
+            fm_block.append((idx + 1, lines[idx]))
+            idx += 1
+        if not closed:
+            return [], True
+        blocks.append(fm_block)
+
+    fence_char: Optional[str] = None
+    fence_len = 0
+    capture_yaml = False
+    cur_block: List[Tuple[int, str]] = []
+
+    while idx < n:
+        line = lines[idx]
+        m = DESIGN_FENCE_RE.match(line)
+        if fence_char is None:
+            if m:
+                marker = m.group(1)
+                lang = (m.group(3) or "").lower()
+                fence_char = marker[0]
+                fence_len = len(marker)
+                capture_yaml = lang in {"yaml", "yml"}
+                cur_block = []
+        else:
+            if m and m.group(1)[0] == fence_char and len(m.group(1)) >= fence_len and not m.group(3):
+                if capture_yaml:
+                    blocks.append(cur_block)
+                fence_char = None
+                fence_len = 0
+                capture_yaml = False
+                cur_block = []
+            elif capture_yaml:
+                cur_block.append((idx + 1, line))
+        idx += 1
+
+    return blocks, False
+
+
+def _design_block_top_keys(block: Sequence[Tuple[int, str]]) -> Set[str]:
+    """YAML ブロックのインデントなしキーを集める。"""
+    return {m.group(2) for _, line in block for m in [DESIGN_KV_RE.match(line.rstrip())] if m}
+
+
+def _check_design_md(
+    raw: str,
+    line_index: LineIndex,
+    path_str: str,
+    global_ignores: Set[str],
+) -> List[Finding]:
+    """DESIGN.md の YAML トークン構造・参照 (UI014)、間隔スケール混在 (UI015)、WCAG コントラスト (UI016) を検査する。"""
+    findings: List[Finding] = []
+    line_ignores: Dict[int, Set[str]] = {}
+    file_ignores: Set[str] = set(global_ignores)
+    lines = raw.splitlines()
+
+    # HTML コメント内の抑制ディレクティブを収集
+    for m in re.finditer(r"<!--(.*?)-->", raw, flags=re.DOTALL):
+        im = IGNORE_DIRECTIVE_RE.search(m.group(1))
+        if not im:
+            continue
+        rules = {r.strip().upper() for r in re.split(r"[\s,]+", im.group(2)) if r.strip()}
+        if im.group("file"):
+            file_ignores.update(rules)
+        else:
+            end_ln = line_index.line_of(max(m.start(), m.end() - 1))
+            nxt = end_ln + 1
+            while nxt <= len(lines) and not lines[nxt - 1].strip():
+                nxt += 1
+            if nxt <= len(lines):
+                line_ignores.setdefault(nxt, set()).update(rules)
+
+    blocks, unclosed_fm = _extract_design_md_yaml_blocks(lines)
+    # トークン定義と無関係な yaml コードブロック (CI 設定例など) は検査しない。フロントマターは常に検査する
+    has_frontmatter = bool(lines) and lines[0].strip() == "---"
+    blocks = [
+        b
+        for i, b in enumerate(blocks)
+        if (i == 0 and has_frontmatter) or _design_block_top_keys(b) & DESIGN_TOKEN_GROUPS
+    ]
+    if unclosed_fm:
+        findings.append(
+            Finding(
+                path=path_str,
+                line=1,
+                rule_id="UI014",
+                severity="ERROR",
+                message="DESIGN.md の YAML フロントマターが '---' で閉じられていません",
+            )
+        )
+    elif not blocks:
+        findings.append(
+            Finding(
+                path=path_str,
+                line=1,
+                rule_id="UI014",
+                severity="ERROR",
+                message="DESIGN.md に YAML フロントマターまたは yaml コードブロックのトークン定義がありません",
+            )
+        )
+
+    leaf_tokens: Dict[Tuple[str, ...], Tuple[str, int]] = {}
+    group_paths: Set[Tuple[str, ...]] = set()
+    seen_top_keys: Set[str] = set()
+
+    for block in blocks:
+        stack: List[Tuple[int, str]] = []
+        pending_ignores: Set[str] = set()
+        # リスト要素・ブロックスカラーの配下 (この値より深いインデント) はトークンではないため読み飛ばす
+        skip_deeper_than: Optional[int] = None
+        # 直前の値つきキーのインデント。これより深い非キー行は複数行スカラーの続き
+        last_leaf_indent: Optional[int] = None
+
+        for ln, line in block:
+            stripped = line.strip()
+            if not stripped:
+                continue
+
+            leading_ws = line[: len(line) - len(line.lstrip())]
+            if skip_deeper_than is not None:
+                if len(leading_ws) > skip_deeper_than:
+                    continue
+                skip_deeper_than = None
+            if "\t" in leading_ws:
+                findings.append(
+                    Finding(
+                        path=path_str,
+                        line=ln,
+                        rule_id="UI014",
+                        severity="ERROR",
+                        message="YAML のインデントにタブ文字は使えません。半角スペースで揃えてください",
+                    )
+                )
+                continue
+
+            if stripped.startswith("#"):
+                im = IGNORE_DIRECTIVE_RE.search(stripped)
+                if im:
+                    rules = {r.strip().upper() for r in re.split(r"[\s,]+", im.group(2)) if r.strip()}
+                    if im.group("file"):
+                        file_ignores.update(rules)
+                    else:
+                        pending_ignores.update(rules)
+                continue
+
+            if pending_ignores:
+                line_ignores.setdefault(ln, set()).update(pending_ignores)
+                pending_ignores.clear()
+
+            # 引用符なしの #RRGGBB は YAML でコメント扱いになり値が消えるため先に検出
+            if DESIGN_UNQUOTED_HEX_RE.match(line):
+                findings.append(
+                    Finding(
+                        path=path_str,
+                        line=ln,
+                        rule_id="UI014",
+                        severity="ERROR",
+                        message="YAML で '#' から始まる色コードはコメント扱いになります。引用符で囲んでください (例: \"#18181B\")",
+                    )
+                )
+                continue
+
+            indent = len(leading_ws)
+            content = line[indent:]
+
+            # リスト要素 (- item) は親グループ配下の要素としてスキップ
+            if content == "-" or content.startswith("- "):
+                skip_deeper_than = indent
+                _, comment_part = _strip_yaml_inline_comment(content)
+                if comment_part:
+                    im = IGNORE_DIRECTIVE_RE.search(comment_part)
+                    if im:
+                        rules = {r.strip().upper() for r in re.split(r"[\s,]+", im.group(2)) if r.strip()}
+                        if im.group("file"):
+                            file_ignores.update(rules)
+                        else:
+                            line_ignores.setdefault(ln, set()).update(rules)
+                continue
+
+            km = DESIGN_KV_RE.match(content)
+            if not km:
+                if last_leaf_indent is not None and indent > last_leaf_indent:
+                    continue
+                findings.append(
+                    Finding(
+                        path=path_str,
+                        line=ln,
+                        rule_id="UI014",
+                        severity="ERROR",
+                        message=f"YAML トークン行を解釈できません: {content}",
+                    )
+                )
+                continue
+
+            key = km.group(2)
+            raw_after = km.group(3) or ""
+            val_part, comment_part = _strip_yaml_inline_comment(raw_after)
+            if comment_part:
+                im = IGNORE_DIRECTIVE_RE.search(comment_part)
+                if im:
+                    rules = {r.strip().upper() for r in re.split(r"[\s,]+", im.group(2)) if r.strip()}
+                    if im.group("file"):
+                        file_ignores.update(rules)
+                    else:
+                        line_ignores.setdefault(ln, set()).update(rules)
+
+            while stack and stack[-1][0] >= indent:
+                stack.pop()
+
+            cur_path = tuple(k for _, k in stack) + (key,)
+            if len(cur_path) == 1:
+                if key in seen_top_keys:
+                    findings.append(
+                        Finding(
+                            path=path_str,
+                            line=ln,
+                            rule_id="UI014",
+                            severity="ERROR",
+                            message=f"トップレベルキー '{key}' が重複定義されています",
+                        )
+                    )
+                seen_top_keys.add(key)
+
+            last_leaf_indent = indent if val_part else None
+            if DESIGN_BLOCK_SCALAR_RE.match(val_part):
+                skip_deeper_than = indent
+
+            if not val_part:
+                if cur_path in leaf_tokens:
+                    findings.append(
+                        Finding(
+                            path=path_str,
+                            line=ln,
+                            rule_id="UI014",
+                            severity="ERROR",
+                            message=f"トークンパス '{'.'.join(cur_path)}' が重複定義されています",
+                        )
+                    )
+                stack.append((indent, key))
+                group_paths.add(cur_path)
+                continue
+
+            unquoted = _unquote_yaml_scalar(val_part)
+            if unquoted is None:
+                findings.append(
+                    Finding(
+                        path=path_str,
+                        line=ln,
+                        rule_id="UI014",
+                        severity="ERROR",
+                        message=f"YAML の引用符が閉じていません: {val_part}",
+                    )
+                )
+                continue
+
+            if cur_path in leaf_tokens or cur_path in group_paths:
+                findings.append(
+                    Finding(
+                        path=path_str,
+                        line=ln,
+                        rule_id="UI014",
+                        severity="ERROR",
+                        message=f"トークンパス '{'.'.join(cur_path)}' が重複定義されています",
+                    )
+                )
+                continue
+
+            for depth_idx in range(1, len(cur_path)):
+                group_paths.add(cur_path[:depth_idx])
+            leaf_tokens[cur_path] = (unquoted, ln)
+
+            if DESIGN_PLACEHOLDER_ANGLE_RE.search(unquoted) or unquoted.strip().upper() in DESIGN_PLACEHOLDER_VALUES:
+                findings.append(
+                    Finding(
+                        path=path_str,
+                        line=ln,
+                        rule_id="UI014",
+                        severity="ERROR",
+                        message=f"未確定のプレースホルダー値 '{unquoted}' が残っています",
+                    )
+                )
+
+    if blocks and not (seen_top_keys & DESIGN_TOKEN_GROUPS):
+        findings.append(
+            Finding(
+                path=path_str,
+                line=1,
+                rule_id="UI014",
+                severity="ERROR",
+                message="DESIGN.md にトークン群 (colors / typography / spacing / rounded / motion / components) が定義されていません",
+            )
+        )
+
+    def _resolve_scalar(path_key: Tuple[str, ...]) -> Optional[str]:
+        cur = path_key
+        seen: Set[Tuple[str, ...]] = set()
+        while cur in leaf_tokens:
+            if cur in seen:
+                return None
+            seen.add(cur)
+            v = leaf_tokens[cur][0].strip()
+            rm = re.fullmatch(r"\{([^{}\s]+)\}", v)
+            if not rm:
+                return v
+            cur = tuple(rm.group(1).split("."))
+        return None
+
+    # UI014: {path.to.token} 参照整合・循環検査
+    for path_key, (val_str, ln) in leaf_tokens.items():
+        for rm in DESIGN_REF_RE.finditer(val_str):
+            ref_str = rm.group(1)
+            target = tuple(ref_str.split("."))
+            if target not in leaf_tokens and target not in group_paths:
+                findings.append(
+                    Finding(
+                        path=path_str,
+                        line=ln,
+                        rule_id="UI014",
+                        severity="ERROR",
+                        message=f"未定義のトークン参照 '{{{ref_str}}}' があります",
+                    )
+                )
+                continue
+            if target in group_paths and target not in leaf_tokens:
+                if not (path_key[0] == "components" and target[0] == "typography" and len(target) >= 2):
+                    findings.append(
+                        Finding(
+                            path=path_str,
+                            line=ln,
+                            rule_id="UI014",
+                            severity="ERROR",
+                            message=f"トークン参照 '{{{ref_str}}}' がプリミティブ値ではなくグループを指しています",
+                        )
+                    )
+                continue
+            # 循環参照検査
+            cur = target
+            seen_chain = {path_key}
+            while cur in leaf_tokens:
+                if cur in seen_chain:
+                    findings.append(
+                        Finding(
+                            path=path_str,
+                            line=ln,
+                            rule_id="UI014",
+                            severity="ERROR",
+                            message=f"トークン参照 '{{{ref_str}}}' が循環しています",
+                        )
+                    )
+                    break
+                seen_chain.add(cur)
+                nxt_m = re.fullmatch(r"\{([^{}\s]+)\}", leaf_tokens[cur][0].strip())
+                if not nxt_m:
+                    break
+                cur = tuple(nxt_m.group(1).split("."))
+
+    # UI015: spacing スケール混在検査 (4px / 8px グリッド基準)
+    for path_key, (val_str, ln) in leaf_tokens.items():
+        if path_key[0] != "spacing":
+            continue
+        resolved = _resolve_scalar(path_key)
+        if resolved is None:
+            continue
+        # 単位なしの数値は列数・比率を表すため対象外 (DESIGN.md 仕様)
+        dm = re.fullmatch(r"(\d+(?:\.\d+)?)(px|rem)", resolved.strip(), flags=re.IGNORECASE)
+        if not dm:
+            continue
+        num = float(dm.group(1))
+        unit = dm.group(2).lower()
+        px = num * 16.0 if unit == "rem" else num
+        if px < 8.0:
+            on_scale = any(abs(px - allowed) < 1e-4 for allowed in (0.0, 1.0, 2.0, 4.0, 6.0))
+        else:
+            on_scale = abs(px - round(px)) < 1e-4 and int(round(px)) % 4 == 0
+        if not on_scale:
+            token_label = ".".join(path_key[1:])
+            findings.append(
+                Finding(
+                    path=path_str,
+                    line=ln,
+                    rule_id="UI015",
+                    severity="WARN",
+                    message=f"spacing トークン '{token_label}' ({val_str}) が 4px/8px スケールから外れています。スペーシングスケールを混在させないでください",
+                )
+            )
+
+    def _resolve_rgb(raw_color: str) -> Optional[Tuple[int, int, int]]:
+        s = raw_color.strip()
+        rm = re.fullmatch(r"\{([^{}\s]+)\}", s)
+        if rm:
+            resolved = _resolve_scalar(tuple(rm.group(1).split(".")))
+            if resolved is None:
+                return None
+            s = resolved
+        return _parse_opaque_srgb(s)
+
+    def _is_large_component_text(comp_prefix: Tuple[str, ...]) -> bool:
+        font_size_str: Optional[str] = None
+        font_weight_val = 400
+        if comp_prefix + ("fontSize",) in leaf_tokens:
+            font_size_str = _resolve_scalar(comp_prefix + ("fontSize",))
+        if comp_prefix + ("fontWeight",) in leaf_tokens:
+            fw = _resolve_scalar(comp_prefix + ("fontWeight",))
+            if fw and fw.isdigit():
+                font_weight_val = int(fw)
+        if font_size_str is None and comp_prefix + ("typography",) in leaf_tokens:
+            typo_ref = leaf_tokens[comp_prefix + ("typography",)][0].strip()
+            tm = re.fullmatch(r"\{([^{}\s]+)\}", typo_ref)
+            if tm:
+                typo_prefix = tuple(tm.group(1).split("."))
+                if typo_prefix + ("fontSize",) in leaf_tokens:
+                    font_size_str = _resolve_scalar(typo_prefix + ("fontSize",))
+                if typo_prefix + ("fontWeight",) in leaf_tokens:
+                    fw = _resolve_scalar(typo_prefix + ("fontWeight",))
+                    if fw and fw.isdigit():
+                        font_weight_val = int(fw)
+        if not font_size_str:
+            return False
+        sm = re.fullmatch(r"(\d+(?:\.\d+)?)(px|rem)", font_size_str.strip(), flags=re.IGNORECASE)
+        if not sm:
+            return False
+        px = float(sm.group(1)) * (16.0 if sm.group(2).lower() == "rem" else 1.0)
+        return px >= 24.0 or (px >= 18.66 and font_weight_val >= 700)
+
+    # UI016: components の backgroundColor x textColor コントラスト検査
+    comp_prefixes = {
+        path_key[:-1]
+        for path_key in leaf_tokens
+        if len(path_key) >= 3 and path_key[0] == "components"
+    }
+    for comp_prefix in sorted(comp_prefixes):
+        bg_entry = leaf_tokens.get(comp_prefix + ("backgroundColor",))
+        fg_entry = leaf_tokens.get(comp_prefix + ("textColor",))
+        if not bg_entry or not fg_entry:
+            continue
+        bg_rgb = _resolve_rgb(bg_entry[0])
+        fg_rgb = _resolve_rgb(fg_entry[0])
+        if bg_rgb is None or fg_rgb is None:
+            continue
+        threshold = 3.0 if _is_large_component_text(comp_prefix) else 4.5
+        ratio = _wcag_contrast_ratio(bg_rgb, fg_rgb)
+        if ratio + 1e-6 < threshold:
+            comp_name = ".".join(comp_prefix[1:])
+            findings.append(
+                Finding(
+                    path=path_str,
+                    line=fg_entry[1],
+                    rule_id="UI016",
+                    severity="ERROR",
+                    message=f"コンポーネント '{comp_name}' の文字色と背景色のコントラスト比が {ratio:.2f}:1 です（WCAG AA 基準 {threshold:.1f}:1 以上が必要）",
+                )
+            )
+
+    # UI016: colors スコープ内の基本背景 x 基本文字色コントラスト検査
+    color_scopes = {
+        path_key[:-1]
+        for path_key in leaf_tokens
+        if len(path_key) >= 2 and path_key[0] == "colors"
+    }
+    bg_candidates = ("background", "neutral-bg")
+    fg_candidates = (
+        "foreground",
+        "text",
+        "text-primary",
+        "on-background",
+        "foreground-muted",
+        "text-secondary",
+        "text-muted",
+    )
+    for scope in sorted(color_scopes):
+        bg_name = next((b for b in bg_candidates if scope + (b,) in leaf_tokens), None)
+        if bg_name is None:
+            continue
+        bg_rgb = _resolve_rgb(leaf_tokens[scope + (bg_name,)][0])
+        if bg_rgb is None:
+            continue
+        for fg_name in fg_candidates:
+            fg_entry = leaf_tokens.get(scope + (fg_name,))
+            if not fg_entry:
+                continue
+            fg_rgb = _resolve_rgb(fg_entry[0])
+            if fg_rgb is None:
+                continue
+            ratio = _wcag_contrast_ratio(bg_rgb, fg_rgb)
+            if ratio + 1e-6 < 4.5:
+                prefix_str = ".".join(scope[1:] + (fg_name,))
+                bg_str = ".".join(scope[1:] + (bg_name,))
+                findings.append(
+                    Finding(
+                        path=path_str,
+                        line=fg_entry[1],
+                        rule_id="UI016",
+                        severity="ERROR",
+                        message=f"カラー '{prefix_str}' と背景 '{bg_str}' のコントラスト比が {ratio:.2f}:1 です（WCAG AA 基準 4.5:1 以上が必要）",
+                    )
+                )
+
+    filtered = [
+        f
+        for f in findings
+        if f.rule_id not in file_ignores and f.rule_id not in line_ignores.get(f.line, set())
+    ]
+    filtered.sort(key=lambda x: (x.line, x.rule_id, x.message))
+    return filtered
+
+
 def check_file(
     path: Path,
     max_font_sizes: int = 5,
@@ -1024,6 +1658,8 @@ def check_file(
     path_str = str(path)
     line_index = LineIndex(raw)
     global_ignores = {r.upper() for r in (ignore_rules or set())}
+    if ext == ".md":
+        return _check_design_md(raw, line_index, path_str, global_ignores)
     masked, line_ignores, file_ignores = _collect_ignores_and_mask(raw, ext, line_index)
     all_file_ignores = global_ignores | file_ignores
 
@@ -1469,6 +2105,21 @@ def _check_free_text(
             )
 
 
+def _is_design_md_candidate(path: Path) -> bool:
+    """ディレクトリ走査時に DESIGN.md が UI トークン定義を含むか判定する。
+
+    DESIGN.md は一般の設計書にも使われる名前なので、フロントマターや yaml ブロックの有無だけでは対象にしない。
+    """
+    try:
+        lines = path.read_text(encoding="utf-8-sig").splitlines()
+    except (OSError, UnicodeError):
+        return False
+    blocks, unclosed_fm = _extract_design_md_yaml_blocks(lines)
+    if unclosed_fm:
+        blocks = [list(enumerate(lines, start=1))]
+    return any(_design_block_top_keys(b) & DESIGN_VISUAL_GROUPS for b in blocks)
+
+
 def iter_target_files(paths: Sequence[Path], include_tests: bool = False) -> Tuple[List[Path], List[str]]:
     """指定パスから検査対象ファイルを収集する。os.walk() で起点より下の除外ディレクトリのみ枝刈りする。"""
     files: List[Path] = []
@@ -1490,7 +2141,10 @@ def iter_target_files(paths: Sequence[Path], include_tests: bool = False) -> Tup
             base = Path(dirpath)
             for fname in sorted(filenames):
                 child = base / fname
-                if child.suffix.lower() not in TARGET_EXTS:
+                if fname == "DESIGN.md":
+                    if not _is_design_md_candidate(child):
+                        continue
+                elif child.suffix.lower() not in TARGET_EXTS:
                     continue
                 if fname.endswith(".min.css"):
                     continue
@@ -1505,9 +2159,9 @@ def iter_target_files(paths: Sequence[Path], include_tests: bool = False) -> Tup
 
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="AI っぽい UI の装飾・曖昧文言・レイアウトシフトを静的検査する"
+        description="AI っぽい UI の装飾・曖昧文言・レイアウトシフトおよび DESIGN.md のトークン整合を静的検査する"
     )
-    parser.add_argument("paths", nargs="+", help="検査対象のファイルまたはディレクトリ")
+    parser.add_argument("paths", nargs="+", help="検査対象のファイル（HTML/CSS/JSX/TSX/Vue/Svelte/DESIGN.md）またはディレクトリ")
     parser.add_argument(
         "--strict",
         action="store_true",
@@ -1525,10 +2179,16 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="無視するルール ID をカンマ区切りで指定 (例: UI008,UI011)",
     )
     parser.add_argument(
+        "--mode",
+        choices=("operate", "persuade", "read"),
+        default=None,
+        help="画面モードに応じた基準を適用 (operate: 文字サイズ上限 4, read: 5, persuade: 6)",
+    )
+    parser.add_argument(
         "--max-font-sizes",
         type=int,
-        default=5,
-        help="UI011 で許容する 1 ファイル内の文字サイズ段階数上限 (既定: 5)",
+        default=None,
+        help="UI011 で許容する 1 ファイル内の文字サイズ段階数上限 (未指定時は --mode または既定 5)",
     )
     parser.add_argument(
         "--include-tests",
@@ -1548,6 +2208,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(f"ERROR: 未知のルール ID が --ignore に指定されました: {', '.join(unknown_rules)}", file=sys.stderr)
         return 2
 
+    max_font_sizes = (
+        args.max_font_sizes
+        if args.max_font_sizes is not None
+        else MODE_MAX_FONT_SIZES.get(args.mode or "", 5)
+    )
+
     files, path_errors = iter_target_files([Path(p) for p in args.paths], include_tests=args.include_tests)
     if path_errors:
         for err in path_errors:
@@ -1561,7 +2227,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     for f in files:
         try:
             all_findings.extend(
-                check_file(f, max_font_sizes=args.max_font_sizes, ignore_rules=ignore_rules)
+                check_file(f, max_font_sizes=max_font_sizes, ignore_rules=ignore_rules)
             )
         except (OSError, UnicodeError) as exc:
             print(f"ERROR: 読み取りまたは文字コード解釈に失敗しました ({f}): {exc}", file=sys.stderr)

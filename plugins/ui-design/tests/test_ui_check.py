@@ -49,7 +49,7 @@ def _rule_ids(findings):
 
 
 def test_clean_fixtures_pass_strict():
-    for fname in ("clean_admin.tsx", "clean_page.html"):
+    for fname in ("clean_admin.tsx", "clean_page.html", "clean_design.md"):
         findings = ui_check.check_file(FIXTURES / fname)
         assert findings == [], f"{fname} に誤検知があります: {findings}"
         assert ui_check.main(["--strict", str(FIXTURES / fname)]) == 0
@@ -412,3 +412,234 @@ def test_directory_scan_allows_ancestor_named_build_and_skips_child_dirs(tmp_pat
     _write(proj, "src/App.test.tsx", "<button>OK</button>")
     assert ui_check.main(["--strict", str(proj)]) == 0
     assert ui_check.main(["--strict", "--include-tests", str(proj)]) == 1
+
+
+# ---- 画面モード (--mode) と DESIGN.md (UI014 / UI015 / UI016) のテスト ----
+
+
+def test_mode_flag_controls_font_size_budget(tmp_path):
+    five_sizes = _write(
+        tmp_path,
+        "Page.tsx",
+        """export function Page() {
+  return (
+    <section>
+      <h1 className="text-3xl">見出し</h1>
+      <h2 className="text-xl">小見出し</h2>
+      <h3 className="text-lg">項目</h3>
+      <p className="text-sm">本文</p>
+      <span className="text-xs">補足</span>
+    </section>
+  );
+}
+""",
+    )
+    # 5段階は operate (上限4) では WARN、persuade (上限6) と read (上限5) では合格
+    assert ui_check.main(["--strict", "--mode", "operate", str(five_sizes)]) == 1
+    assert ui_check.main(["--strict", "--mode", "read", str(five_sizes)]) == 0
+    assert ui_check.main(["--strict", "--mode", "persuade", str(five_sizes)]) == 0
+    # --max-font-sizes 明示指定は --mode より優先
+    assert ui_check.main(["--strict", "--mode", "operate", "--max-font-sizes", "5", str(five_sizes)]) == 0
+
+
+def test_slop_design_fixture_detects_ui014_ui015_ui016():
+    findings = ui_check.check_file(FIXTURES / "slop_design.md")
+    ids = _rule_ids(findings)
+    assert {"UI014", "UI015", "UI016"} <= ids
+    assert ui_check.main([str(FIXTURES / "slop_design.md")]) == 1
+
+
+def test_design_md_interleaved_yaml_duplicate_key_and_circular_ref(tmp_path):
+    ok_interleaved = _write(
+        tmp_path,
+        "DESIGN.md",
+        """---
+name: Clean Docs
+description: 設計ドキュメントのトークン
+---
+
+## Colors
+
+```yaml
+colors:
+  background: "#FFFFFF"
+  foreground: "#111827"
+```
+
+## Spacing
+
+```yaml
+spacing:
+  xs: "0.25rem"
+  sm: "0.5rem"
+  md: "1rem"
+  lg: "1.5rem"
+```
+""",
+    )
+    assert ui_check.check_file(ok_interleaved) == []
+
+    bad_interleaved = _write(
+        tmp_path,
+        "BAD_DESIGN.md",
+        """---
+name: Broken
+colors:
+  a: "{colors.b}"
+  b: "{colors.a}"
+---
+
+```yaml
+colors:
+  extra: "#000000"
+```
+""",
+    )
+    msgs = [f.message for f in ui_check.check_file(bad_interleaved) if f.rule_id == "UI014"]
+    assert any("重複定義" in m for m in msgs)
+    assert any("循環" in m for m in msgs)
+
+
+def test_design_md_large_text_contrast_relaxation_and_ignore_comments(tmp_path):
+    # #2563EB (blue-600) vs #FFFFFF は約 5.17:1、#EA580C (orange-600) vs #FFFFFF は約 3.56:1 (通常NG、24px大文字なら 3.0:1 以上でOK)
+    design_doc = _write(
+        tmp_path,
+        "DESIGN.md",
+        """---
+name: Hero Sample
+colors:
+  hero-bg: "#EA580C"
+  on-hero: "#FFFFFF"
+typography:
+  hero:
+    fontSize: "32px"
+    fontWeight: 700
+  body:
+    fontSize: "14px"
+    fontWeight: 400
+spacing:
+  # ui-check-ignore: UI015
+  custom-nudge: "10px"
+  md: "16px"
+components:
+  hero-banner:
+    backgroundColor: "{colors.hero-bg}"
+    textColor: "{colors.on-hero}"
+    typography: "{typography.hero}"
+---
+""",
+    )
+    assert ui_check.check_file(design_doc) == []
+
+    # 同じ配色を 14px 本文コンポーネントに使うと UI016 で検出される
+    small_text_doc = _write(
+        tmp_path,
+        "SMALL_DESIGN.md",
+        """---
+name: Small Sample
+colors:
+  accent-bg: "#EA580C"
+  on-accent: "#FFFFFF"
+typography:
+  body:
+    fontSize: "14px"
+components:
+  badge-accent:
+    backgroundColor: "{colors.accent-bg}"
+    textColor: "{colors.on-accent}"
+    typography: "{typography.body}"
+---
+""",
+    )
+    assert _rule_ids(ui_check.check_file(small_text_doc)) == {"UI016"}
+
+
+def test_directory_scan_picks_design_md_with_tokens_and_skips_prose_md(tmp_path):
+    proj = tmp_path / "app"
+    _write(proj, "README.md", "# Readme\n\nNo tokens here.\n")
+    _write(proj, "docs/DESIGN.md", "# Architecture Design\n\nProse document without frontmatter.\n")
+    _write(proj, "src/View.tsx", "<main><button>変更を保存する</button></main>")
+    assert ui_check.main(["--strict", str(proj)]) == 0
+
+    # ルートにトークン付き DESIGN.md（スケール違反あり）を置くとディレクトリ走査で自動検査される
+    _write(
+        proj,
+        "DESIGN.md",
+        """---
+name: App
+spacing:
+  bad: "13px"
+---
+""",
+    )
+    assert ui_check.main(["--strict", str(proj)]) == 1
+
+
+def test_directory_scan_skips_non_token_design_md(tmp_path):
+    # DESIGN.md は一般の設計書にも使われる。UI トークンを持たないものは走査対象にしない
+    proj = tmp_path / "app"
+    _write(proj, "a/DESIGN.md", "---\ntitle: 受注基盤の設計\nauthor: x\n---\n\n# 設計\n")
+    _write(proj, "b/DESIGN.md", "# 設計\n\n```yaml\nspec:\n  containers:\n    - name: a\n      image: b\n```\n")
+    _write(proj, "c/DESIGN.md", "# API\n\n```yaml\nopenapi: 3.1.0\ncomponents:\n  schemas: {}\n```\n")
+    _write(proj, "src/View.tsx", "<main><button>変更を保存する</button></main>")
+    assert ui_check.main(["--strict", str(proj)]) == 0
+
+    # フロントマターの閉じ忘れは、トークンがあれば走査でも検出する
+    _write(proj, "DESIGN.md", '---\nname: App\ncolors:\n  primary: "#111111"\n')
+    assert ui_check.main(["--strict", str(proj)]) == 1
+
+
+def test_design_md_accepts_valid_yaml_forms(tmp_path):
+    doc = _write(
+        tmp_path,
+        "DESIGN.md",
+        """---
+name: "App \\" # 1"
+description: |
+  業務画面のトークン
+  colors: #fff の説明
+colors:
+  primary: "#111111"
+omitted:
+  - section: rounded
+    reason: "none"
+  - section: motion
+    reason: "none"
+spacing:
+  "2xl": "48px"
+  'sm': 8px
+  columns: 5
+version: alpha
+summary: 一行目
+  二行目
+---
+
+```yaml
+on: push
+jobs:
+  - run: a
+  - run: b
+```
+""",
+    )
+    assert ui_check.check_file(doc) == []
+
+
+def test_design_md_checks_quoted_keys_and_tokens_after_skipped_blocks(tmp_path):
+    doc = _write(
+        tmp_path,
+        "DESIGN.md",
+        """---
+description: >-
+  説明
+omitted:
+  - section: motion
+    reason: "none"
+colors:
+  "primary": #3B82F6
+spacing:
+  "md": "15px"
+---
+""",
+    )
+    assert [(f.rule_id, f.line) for f in ui_check.check_file(doc)] == [("UI014", 8), ("UI015", 10)]
