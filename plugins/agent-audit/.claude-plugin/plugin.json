@@ -1,0 +1,25 @@
+{
+  "name": "agent-audit",
+  "version": "0.1.0",
+  "description": "全 AI コーディングエージェント横断の棚卸し・監査プラグイン。設定と履歴保持期間・過去ログ監査 (agent-env-audit)、コードベースの Slop 全件監査と反証 (slop-audit)、遅い・不安定・無意味なテストの棚卸し (test-purge-audit)、放置 PR・Open Issue の承認ゲート付き棚卸し (backlog-triage)、クラウド課金と待ち時間の無駄棚卸し (cost-latency-audit) を収録",
+  "author": {
+    "name": "mamezou"
+  },
+  "homepage": "https://github.com/mamezou/mamezou-agent-kit",
+  "repository": "https://github.com/mamezou/mamezou-agent-kit",
+  "license": "Apache-2.0",
+  "keywords": [
+    "japanese",
+    "audit",
+    "inventory",
+    "agent-hygiene",
+    "slop-audit",
+    "test-purge",
+    "backlog-triage",
+    "cost-optimization",
+    "claude-code",
+    "antigravity",
+    "gemini",
+    "codex"
+  ]
+}
