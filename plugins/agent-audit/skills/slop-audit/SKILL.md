@@ -36,8 +36,8 @@ AI コーディングエージェントが量産しがちな過剰ラッパー�
 
 | 実行エージェント | 推奨構成 | モデル配分の目安 |
 |---|---|---|
-| **Google Antigravity (Gemini)** | `run_workflow` で `phase("Scan")` (`parallel` 走査) → `phase("Challenge")` (`parallel` 反証) → 親が集約 | 走査: `model="flash"` / 反証・統合: Gemini Neon (High) または Carbon |
-| **Claude Code** | ディレクトリ単位の Subagent 並列走査 → 別 Subagent で反証 → 親が集約 | 走査: Haiku or Sonnet / 反証・統合: Opus |
+| **Google Antigravity (Gemini)** | 走査フェーズ（並列）→ 反証フェーズ（並列）→ 親が集約 | 走査: 軽量高速モデル / 反証・統合: 上位推論モデル |
+| **Claude Code** | ディレクトリ単位の Subagent 並列走査 → 別 Subagent で反証 → 親が集約 | 走査: 軽量モデル / 反証・統合: 上位モデル |
 | **OpenAI Codex / GitHub Copilot / その他** | ディレクトリ分割で並列または順次走査後、反証ターンを明示的に分けて実行 | 既定モデル |
 
 ## 出力フォーマット（厳守）

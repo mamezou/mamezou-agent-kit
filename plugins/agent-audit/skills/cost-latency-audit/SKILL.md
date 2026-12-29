@@ -35,8 +35,8 @@ description: "コードベースや構成からクラウド課金とユーザー
 
 | 実行エージェント | 推奨構成 | モデル配分の目安 |
 |---|---|---|
-| **Google Antigravity (Gemini)** | `run_workflow` で `phase("Hunt")` (`parallel`) → `phase("Challenge")` (`parallel` 反証) → 親が集約 | 探索: `model="flash"` / 反証・統合: Gemini Neon (High) または Carbon |
-| **Claude Code** | カテゴリ別 Subagent 並列探索 → 別 Subagent 反証 → 親が集約 | 探索: Haiku or Sonnet / 反証・統合: Opus |
+| **Google Antigravity (Gemini)** | 探索フェーズ（並列）→ 反証フェーズ（並列）→ 親が集約 | 探索: 軽量高速モデル / 反証・統合: 上位推論モデル |
+| **Claude Code** | カテゴリ別 Subagent 並列探索 → 別 Subagent 反証 → 親が集約 | 探索: 軽量モデル / 反証・統合: 上位モデル |
 | **OpenAI Codex / GitHub Copilot / その他** | カテゴリ順に走査後、別ターンで反証を実施 | 既定モデル |
 
 ## 出力フォーマット（厳守）

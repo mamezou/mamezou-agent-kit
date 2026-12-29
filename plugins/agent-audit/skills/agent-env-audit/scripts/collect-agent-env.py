@@ -2,7 +2,8 @@
 """全 AI コーディングエージェントの設定・履歴保存先・保持期間を読み取り専用で収集する。
 
 Python 3.9 以上の標準ライブラリだけでオフライン動作する (Linux / macOS / Windows 対応)。
-認証ファイル (.credentials.json / oauth_creds.json / auth.json 等) の中身は一切読まない。
+認証ファイル (.credentials.json / oauth_creds.json / auth.json / hosts.json /
+~/.copilot/config.json 等) の中身は一切読まず、存在とサイズのみ記録する。
 """
 
 from __future__ import annotations
@@ -17,20 +18,47 @@ import sys
 from pathlib import Path
 from typing import Any
 
-# 絶対に中身を読まないファイル名パターン (存在とサイズのみ記録する)
+try:
+    import tomllib  # Python 3.11+
+except ImportError:  # pragma: no cover - Python 3.9/3.10 fallback
+    tomllib = None
+
+# 絶対に中身を読まないファイル名パターン (シンボリックリンク解決先も対象)
 SENSITIVE_NAME_RE = re.compile(
-    r"(credential|oauth|token|secret|auth|apikey|api_key|keychain|cookie|session-key|private)",
+    r"(credential|oauth|token|secret|auth|apikey|api_key|keychain|cookie|session-key|private|^hosts\.json$|^apps\.json$)",
     re.IGNORECASE,
 )
 
-# 設定ファイルから抜き出す保持期間・クリーンアップ関連キー (kettle 等の誤爆を避ける)
-RETENTION_KEY_RE = re.compile(
-    r"(cleanup|retention|history|prune|expire|max.?days|(?:^|[._-])ttl(?:$|[._-])|Ttl|keep.?days|transcript)",
-    re.IGNORECASE,
-)
+# 保持期間関連として抽出を許可する厳密キー (フルキー名、大文字小文字無視)
+# unit: "days" (数値=日数), "duration" ("30d"/"24h"/"26w"等), "bool", "enum", "info" (合否判定には使わない参考値)
+ALLOWED_RETENTION_KEYS: dict[str, str] = {
+    "cleanupperioddays": "days",
+    "retentiondays": "days",
+    "historyretentiondays": "days",
+    "maxdays": "days",
+    "keepdays": "days",
+    "history.max_days": "days",
+    "history.retention_days": "days",
+    "history.keep_days": "days",
+    "session.retention_days": "days",
+    "general.sessionretention.maxage": "duration",
+    "sessionretention.maxage": "duration",
+    "general.sessionretention.enabled": "bool",
+    "sessionretention.enabled": "bool",
+    "general.sessionretention.maxcount": "info",
+    "sessionretention.maxcount": "info",
+    "history.persistence": "enum",
+    "history.max_bytes": "info",
+}
 
-# 巨大なキャッシュ/機能フラグ領域 (保持期間設定ではないため走査対象外)
+# 文字列値として出力を許可する安全な列挙値・期間表記のみ
+ALLOWED_ENUM_VALUES = {"save-all", "none", "all", "disabled", "enabled", "auto", "off", "on"}
+DURATION_RE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*([hdwm])\s*$", re.IGNORECASE)
+
+# 走査対象外のセクション (環境変数・MCP 定義・巨大キャッシュ等)
 IGNORED_JSON_SECTIONS = {
+    "env",
+    "mcpServers",
     "cachedFeatureFlags",
     "cachedGrowthBookFeatures",
     "cachedUsageUtilization",
@@ -38,14 +66,48 @@ IGNORED_JSON_SECTIONS = {
     "projects",
 }
 
-# 設定ファイル内の値として秘密情報らしきものをマスクするキー
-SECRET_KEY_RE = re.compile(
-    r"(token|secret|password|passwd|api.?key|auth|credential|bearer|cookie)",
-    re.IGNORECASE,
-)
-
-# スキャン対象ファイル数の安全上限 (巨大ホームでの暴走防止)
 DEFAULT_MAX_FILES_PER_DIR = 5000
+
+
+def _safe_lstat(path: Path) -> tuple[os.stat_result | None, str | None]:
+    try:
+        return path.lstat(), None
+    except OSError as exc:
+        return None, exc.__class__.__name__
+
+
+def _safe_stat(path: Path) -> tuple[os.stat_result | None, str | None]:
+    try:
+        return path.stat(), None
+    except OSError as exc:
+        return None, exc.__class__.__name__
+
+
+def _safe_exists(path: Path) -> tuple[bool, str | None]:
+    try:
+        return path.exists(), None
+    except OSError as exc:
+        return False, exc.__class__.__name__
+
+
+def _safe_is_symlink(path: Path) -> bool:
+    try:
+        return path.is_symlink()
+    except OSError:
+        return False
+
+
+def _is_sensitive_path(path: Path, explicit_sensitive: bool = False) -> bool:
+    if explicit_sensitive or SENSITIVE_NAME_RE.search(path.name):
+        return True
+    if _safe_is_symlink(path):
+        try:
+            resolved_name = path.resolve(strict=False).name
+            if SENSITIVE_NAME_RE.search(resolved_name):
+                return True
+        except OSError:
+            return True
+    return False
 
 
 def _agent_specs(home: Path, appdata: Path | None, local_appdata: Path | None) -> list[dict[str, Any]]:
@@ -56,10 +118,10 @@ def _agent_specs(home: Path, appdata: Path | None, local_appdata: Path | None) -
             "name": "Claude Code",
             "roots": [home / ".claude"],
             "config_files": [
-                home / ".claude" / "settings.json",
-                home / ".claude" / "settings.local.json",
-                home / ".claude" / "CLAUDE.md",
-                home / ".claude.json",
+                {"path": home / ".claude" / "settings.json", "sensitive": False},
+                {"path": home / ".claude" / "settings.local.json", "sensitive": False},
+                {"path": home / ".claude" / "CLAUDE.md", "sensitive": False},
+                {"path": home / ".claude.json", "sensitive": False},
             ],
             "history_paths": [
                 home / ".claude" / "history.jsonl",
@@ -74,10 +136,10 @@ def _agent_specs(home: Path, appdata: Path | None, local_appdata: Path | None) -
             "name": "Google Antigravity (AGY)",
             "roots": [home / ".gemini" / "antigravity-cli", home / ".gemini" / "config"],
             "config_files": [
-                home / ".gemini" / "config" / "config.json",
-                home / ".gemini" / "config" / "hooks.json",
-                home / ".gemini" / "config" / "mcp_config.json",
-                home / ".gemini" / "config" / "AGENTS.md",
+                {"path": home / ".gemini" / "config" / "config.json", "sensitive": False},
+                {"path": home / ".gemini" / "config" / "hooks.json", "sensitive": False},
+                {"path": home / ".gemini" / "config" / "mcp_config.json", "sensitive": False},
+                {"path": home / ".gemini" / "config" / "AGENTS.md", "sensitive": False},
             ],
             "history_paths": [
                 home / ".gemini" / "antigravity-cli" / "brain",
@@ -88,32 +150,33 @@ def _agent_specs(home: Path, appdata: Path | None, local_appdata: Path | None) -
         {
             "id": "gemini-cli",
             "name": "Gemini CLI",
-            "roots": [home / ".gemini"],
+            # ~/.gemini は Antigravity と共有されるため固有ファイル・ディレクトリのみで検出する
+            "roots": [],
             "config_files": [
-                home / ".gemini" / "settings.json",
-                home / ".gemini" / "GEMINI.md",
+                {"path": home / ".gemini" / "settings.json", "sensitive": False},
+                {"path": home / ".gemini" / "GEMINI.md", "sensitive": False},
             ],
             "history_paths": [
                 home / ".gemini" / "tmp",
                 home / ".gemini" / "history",
             ],
-            "recommended_retention_note": "settings.json の session / history 保持設定と tmp 配下の残存期間を確認",
+            "recommended_retention_note": "settings.json の general.sessionRetention (enabled / maxAge) を確認し 180d 以上または削除無効にする",
         },
         {
             "id": "codex",
             "name": "OpenAI Codex",
             "roots": [home / ".codex"],
             "config_files": [
-                home / ".codex" / "config.toml",
-                home / ".codex" / "config.json",
-                home / ".codex" / "AGENTS.md",
+                {"path": home / ".codex" / "config.toml", "sensitive": False},
+                {"path": home / ".codex" / "config.json", "sensitive": False},
+                {"path": home / ".codex" / "AGENTS.md", "sensitive": False},
             ],
             "history_paths": [
                 home / ".codex" / "sessions",
                 home / ".codex" / "history.jsonl",
                 home / ".codex" / "log",
             ],
-            "recommended_retention_note": "config.toml の history.persistence / retention 系設定を確認し最低180日保持にする",
+            "recommended_retention_note": "config.toml の history.persistence / retention 系設定と sessions の残存期間を確認",
         },
         {
             "id": "opencode",
@@ -123,8 +186,9 @@ def _agent_specs(home: Path, appdata: Path | None, local_appdata: Path | None) -
                 home / ".local" / "share" / "opencode",
             ],
             "config_files": [
-                home / ".config" / "opencode" / "opencode.json",
-                home / ".config" / "opencode" / "config.json",
+                {"path": home / ".config" / "opencode" / "opencode.json", "sensitive": False},
+                {"path": home / ".config" / "opencode" / "opencode.jsonc", "sensitive": False},
+                {"path": home / ".config" / "opencode" / "config.json", "sensitive": False},
             ],
             "history_paths": [
                 home / ".local" / "share" / "opencode",
@@ -136,7 +200,7 @@ def _agent_specs(home: Path, appdata: Path | None, local_appdata: Path | None) -
             "name": "Shared Agent Skills (.agents)",
             "roots": [home / ".agents"],
             "config_files": [
-                home / ".agents" / "AGENTS.md",
+                {"path": home / ".agents" / "AGENTS.md", "sensitive": False},
             ],
             "history_paths": [
                 home / ".agents" / "skills",
@@ -148,7 +212,7 @@ def _agent_specs(home: Path, appdata: Path | None, local_appdata: Path | None) -
             "name": "T3 Code",
             "roots": [home / ".t3"],
             "config_files": [
-                home / ".t3" / "config.json",
+                {"path": home / ".t3" / "config.json", "sensitive": False},
             ],
             "history_paths": [
                 home / ".t3" / "scratch",
@@ -161,8 +225,8 @@ def _agent_specs(home: Path, appdata: Path | None, local_appdata: Path | None) -
             "name": "Orca",
             "roots": [home / ".orca", home / ".config" / "orca"],
             "config_files": [
-                home / ".orca" / "config.json",
-                home / ".config" / "orca" / "config.json",
+                {"path": home / ".orca" / "config.json", "sensitive": False},
+                {"path": home / ".config" / "orca" / "config.json", "sensitive": False},
             ],
             "history_paths": [
                 home / ".orca" / "logs",
@@ -175,22 +239,24 @@ def _agent_specs(home: Path, appdata: Path | None, local_appdata: Path | None) -
             "name": "GitHub Copilot",
             "roots": [home / ".copilot", home / ".config" / "github-copilot"],
             "config_files": [
-                home / ".copilot" / "config.json",
-                home / ".config" / "github-copilot" / "hosts.json",
+                # 平文トークンや oauth_token を保持し得るため中身は読まず存在とサイズのみ確認
+                {"path": home / ".copilot" / "config.json", "sensitive": True},
+                {"path": home / ".config" / "github-copilot" / "hosts.json", "sensitive": True},
+                {"path": home / ".config" / "github-copilot" / "apps.json", "sensitive": True},
             ],
             "history_paths": [
                 home / ".copilot" / "logs",
                 home / ".copilot" / "session-state",
             ],
-            "recommended_retention_note": "logs / session-state の保持期間を確認",
+            "recommended_retention_note": "logs / session-state の保持期間を確認 (config.json / hosts.json は認証情報保護のため非読取)",
         },
         {
             "id": "cursor",
             "name": "Cursor",
             "roots": [home / ".cursor"],
             "config_files": [
-                home / ".cursor" / "cli-config.json",
-                home / ".cursor" / "mcp.json",
+                {"path": home / ".cursor" / "cli-config.json", "sensitive": False},
+                {"path": home / ".cursor" / "mcp.json", "sensitive": False},
             ],
             "history_paths": [
                 home / ".cursor" / "chats",
@@ -202,21 +268,28 @@ def _agent_specs(home: Path, appdata: Path | None, local_appdata: Path | None) -
 
     # OS 固有 (Windows AppData / macOS Library) の追加パス
     extra_cursor_roots: list[Path] = []
+    extra_cursor_histories: list[Path] = []
     extra_claude_roots: list[Path] = []
     if appdata:
-        extra_cursor_roots.append(appdata / "Cursor" / "User")
+        cursor_user = appdata / "Cursor" / "User"
+        extra_cursor_roots.append(cursor_user)
+        extra_cursor_histories.extend([cursor_user / "workspaceStorage", cursor_user / "globalStorage"])
         extra_claude_roots.append(appdata / "Claude")
     if local_appdata:
         extra_cursor_roots.append(local_appdata / "Programs" / "cursor")
     mac_support = home / "Library" / "Application Support"
-    if mac_support.is_dir():
-        extra_cursor_roots.append(mac_support / "Cursor" / "User")
+    mac_exists, _ = _safe_exists(mac_support)
+    if mac_exists:
+        mac_cursor_user = mac_support / "Cursor" / "User"
+        extra_cursor_roots.append(mac_cursor_user)
+        extra_cursor_histories.extend([mac_cursor_user / "workspaceStorage", mac_cursor_user / "globalStorage"])
         extra_claude_roots.append(mac_support / "Claude")
 
     for spec in specs:
-        if spec["id"] == "cursor" and extra_cursor_roots:
+        if spec["id"] == "cursor":
             spec["roots"].extend(extra_cursor_roots)
-        elif spec["id"] == "claude-code" and extra_claude_roots:
+            spec["history_paths"].extend(extra_cursor_histories)
+        elif spec["id"] == "claude-code":
             spec["roots"].extend(extra_claude_roots)
 
     return specs
@@ -232,84 +305,233 @@ def _format_path(path: Path, home: Path, mask_home: bool) -> str:
         return str(path)
 
 
-def _extract_retention_from_json(data: Any, prefix: str = "") -> dict[str, Any]:
+def _strip_jsonc(text: str) -> str:
+    """文字列リテラルを壊さずに JSONC の //, /* */ コメントと末尾カンマを除去する。"""
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    in_string = False
+    escaped = False
+
+    while i < n:
+        ch = text[i]
+        if in_string:
+            out.append(ch)
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+            i += 1
+            continue
+
+        if ch == '"':
+            in_string = True
+            out.append(ch)
+            i += 1
+        elif ch == "/" and i + 1 < n and text[i + 1] == "/":
+            i += 2
+            while i < n and text[i] not in ("\r", "\n"):
+                i += 1
+        elif ch == "/" and i + 1 < n and text[i + 1] == "*":
+            i += 2
+            while i + 1 < n and not (text[i] == "*" and text[i + 1] == "/"):
+                i += 1
+            i = min(i + 2, n)
+        else:
+            out.append(ch)
+            i += 1
+
+    # 文字列外の末尾カンマ (, ] や , }) を除去
+    cleaned = "".join(out)
+    result: list[str] = []
+    in_string = False
+    escaped = False
+    i = 0
+    n = len(cleaned)
+    while i < n:
+        ch = cleaned[i]
+        if in_string:
+            result.append(ch)
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+            i += 1
+            continue
+        if ch == '"':
+            in_string = True
+            result.append(ch)
+            i += 1
+            continue
+        if ch == ",":
+            j = i + 1
+            while j < n and cleaned[j] in " \t\r\n":
+                j += 1
+            if j < n and cleaned[j] in "}]":
+                i += 1
+                continue
+        result.append(ch)
+        i += 1
+    return "".join(result)
+
+
+def _sanitize_allowed_value(val: Any, kind: str) -> tuple[bool, Any]:
+    """許可リストの型に合う安全な値だけを返す (秘密情報文字列の混入を遮断)。"""
+    if kind == "bool":
+        if isinstance(val, bool):
+            return True, val
+        if isinstance(val, str) and val.lower() in ("true", "false"):
+            return True, val.lower() == "true"
+        return False, None
+    if kind in ("days", "info"):
+        if isinstance(val, bool):
+            return False, None
+        if isinstance(val, (int, float)):
+            return True, val
+        if isinstance(val, str):
+            norm = val.replace("_", "").strip()
+            if re.fullmatch(r"\d+", norm):
+                return True, int(norm)
+        return False, None
+    if kind == "duration":
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return True, val
+        if isinstance(val, str) and DURATION_RE.match(val):
+            return True, val.strip()
+        return False, None
+    if kind == "enum":
+        if isinstance(val, str) and val.strip().lower() in ALLOWED_ENUM_VALUES:
+            return True, val.strip().lower()
+        return False, None
+    return False, None
+
+
+def _extract_retention_from_mapping(data: Any, prefix: str = "") -> dict[str, Any]:
+    """JSON/TOML 辞書から許可リストに合致する保持期間設定のみを安全に抽出する。"""
     found: dict[str, Any] = {}
-    if isinstance(data, dict):
-        for k, v in data.items():
-            if not prefix and str(k) in IGNORED_JSON_SECTIONS:
-                continue
-            full_key = f"{prefix}.{k}" if prefix else str(k)
-            if SECRET_KEY_RE.search(str(k)):
-                continue
-            if RETENTION_KEY_RE.search(str(k)) and not isinstance(v, (dict, list)):
-                found[full_key] = v
-            elif isinstance(v, dict):
-                found.update(_extract_retention_from_json(v, full_key))
+    if not isinstance(data, dict):
+        return found
+    for k, v in data.items():
+        key_str = str(k)
+        if not prefix and key_str in IGNORED_JSON_SECTIONS:
+            continue
+        if key_str in ("env", "mcpServers"):
+            continue
+        full_key = f"{prefix}.{key_str}" if prefix else key_str
+        norm_key = full_key.lower()
+        if isinstance(v, dict):
+            found.update(_extract_retention_from_mapping(v, full_key))
+        elif norm_key in ALLOWED_RETENTION_KEYS:
+            ok, safe_val = _sanitize_allowed_value(v, ALLOWED_RETENTION_KEYS[norm_key])
+            if ok:
+                found[full_key] = safe_val
     return found
 
 
-def _extract_retention_from_toml_text(text: str) -> dict[str, Any]:
-    """標準ライブラリだけで TOML 内の簡易 key = value 行から保持設定キーを抜く。"""
-    found: dict[str, Any] = {}
-    section = ""
+def _parse_toml_fallback(text: str) -> dict[str, Any]:
+    """Python 3.9/3.10 用の簡易 TOML パーサ (インラインコメント・アンダースコア数値対応)。"""
+    root: dict[str, Any] = {}
+    current = root
     for raw_line in text.splitlines():
         line = raw_line.strip()
         if not line or line.startswith("#"):
             continue
-        if line.startswith("[") and line.endswith("]"):
-            section = line.strip("[]").strip()
+        if line.startswith("["):
+            # `[section] # comment` のような行を安全に処理
+            header = line.split("#", 1)[0].strip()
+            if header.startswith("[") and header.endswith("]"):
+                sec_name = header.strip("[]").strip()
+                current = root
+                for part in sec_name.split("."):
+                    part = part.strip().strip("\"'")
+                    if part:
+                        current = current.setdefault(part, {})
             continue
         if "=" not in line:
             continue
-        key, val = [part.strip() for part in line.split("=", 1)]
-        full_key = f"{section}.{key}" if section else key
-        if SECRET_KEY_RE.search(full_key):
-            continue
-        if RETENTION_KEY_RE.search(full_key):
-            cleaned = val.split("#", 1)[0].strip().strip("\"'")
-            found[full_key] = cleaned
-    return found
+        key, raw_val = [part.strip() for part in line.split("=", 1)]
+        key = key.strip("\"'")
+        # 文字列外のインラインコメントを除去
+        if raw_val.startswith(('"', "'")):
+            quote = raw_val[0]
+            m = re.match(rf"{quote}((?:\\.|[^{quote}])*){quote}", raw_val)
+            val: Any = m.group(1) if m else raw_val.strip(quote)
+        else:
+            token = raw_val.split("#", 1)[0].strip()
+            low = token.lower()
+            if low == "true":
+                val = True
+            elif low == "false":
+                val = False
+            elif re.fullmatch(r"\d+(?:_\d+)*", token):
+                val = int(token.replace("_", ""))
+            else:
+                val = token
+        current[key] = val
+    return root
 
 
-def _inspect_config_file(path: Path, home: Path, mask_home: bool) -> dict[str, Any]:
+def _parse_toml_text(text: str) -> dict[str, Any]:
+    if tomllib is not None:
+        return tomllib.loads(text)
+    return _parse_toml_fallback(text)
+
+
+def _inspect_config_file(
+    path: Path, home: Path, mask_home: bool, *, explicit_sensitive: bool = False
+) -> dict[str, Any]:
+    exists, exist_err = _safe_exists(path)
+    lstat_res, _ = _safe_lstat(path)
+    is_link = _safe_is_symlink(path)
+
     entry: dict[str, Any] = {
         "path": _format_path(path, home, mask_home),
-        "exists": path.exists(),
-        "is_symlink": path.is_symlink(),
+        "exists": exists or (lstat_res is not None) or (exist_err is not None),
+        "is_symlink": is_link,
         "size_bytes": None,
         "retention_settings": {},
         "status": "missing",
     }
-    if not path.exists():
+    if exist_err:
+        entry["status"] = f"unreadable ({exist_err})"
         return entry
-    try:
-        st = path.stat()
-        entry["size_bytes"] = st.st_size
-    except OSError as exc:
-        entry["status"] = f"unreadable ({exc.__class__.__name__})"
+    if not exists:
+        if is_link and lstat_res is not None:
+            entry["status"] = "broken_symlink"
         return entry
 
-    if SENSITIVE_NAME_RE.search(path.name):
+    st, stat_err = _safe_stat(path)
+    if stat_err or st is None:
+        entry["status"] = f"unreadable ({stat_err or 'OSError'})"
+        return entry
+    entry["size_bytes"] = st.st_size
+
+    if _is_sensitive_path(path, explicit_sensitive=explicit_sensitive):
         entry["status"] = "skipped_sensitive"
         return entry
 
-    if path.suffix.lower() not in (".json", ".toml", ".md", ".yaml", ".yml"):
+    suffix = path.suffix.lower()
+    if suffix not in (".json", ".jsonc", ".toml", ".md", ".yaml", ".yml"):
         entry["status"] = "present"
         return entry
 
-    if path.suffix.lower() in (".json", ".toml"):
+    if suffix in (".json", ".jsonc", ".toml"):
         try:
-            text = path.read_text(encoding="utf-8", errors="replace")
+            text = path.read_text(encoding="utf-8-sig", errors="replace")
             if not text.strip():
                 entry["status"] = "empty"
                 return entry
-            if path.suffix.lower() == ".json":
-                parsed = json.loads(text)
-                entry["retention_settings"] = _extract_retention_from_json(parsed)
+            if suffix in (".json", ".jsonc"):
+                parsed = json.loads(_strip_jsonc(text))
             else:
-                entry["retention_settings"] = _extract_retention_from_toml_text(text)
+                parsed = _parse_toml_text(text)
+            entry["retention_settings"] = _extract_retention_from_mapping(parsed)
             entry["status"] = "inspected"
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, ValueError) as exc:
             entry["status"] = f"parse_error ({exc.__class__.__name__})"
     else:
         entry["status"] = "present"
@@ -319,9 +541,10 @@ def _inspect_config_file(path: Path, home: Path, mask_home: bool) -> dict[str, A
 def _inspect_history_path(
     path: Path, home: Path, mask_home: bool, max_files: int
 ) -> dict[str, Any]:
+    exists, exist_err = _safe_exists(path)
     info: dict[str, Any] = {
         "path": _format_path(path, home, mask_home),
-        "exists": path.exists(),
+        "exists": exists or (exist_err is not None),
         "kind": "missing",
         "file_count": 0,
         "total_bytes": 0,
@@ -331,21 +554,32 @@ def _inspect_history_path(
         "truncated": False,
         "errors": 0,
     }
-    if not path.exists():
+    if exist_err:
+        info["kind"] = f"unreadable ({exist_err})"
+        info["errors"] = 1
+        return info
+    if not exists:
         return info
 
-    if path.is_file():
+    try:
+        is_file = path.is_file()
+    except OSError as exc:
+        info["kind"] = f"unreadable ({exc.__class__.__name__})"
+        info["errors"] = 1
+        return info
+
+    if is_file:
         info["kind"] = "file"
-        try:
-            st = path.stat()
-            info["file_count"] = 1
-            info["total_bytes"] = st.st_size
-            ts = dt.datetime.fromtimestamp(st.st_mtime, tz=dt.timezone.utc).isoformat()
-            info["oldest_mtime"] = ts
-            info["newest_mtime"] = ts
-            info["span_days"] = 0
-        except OSError:
+        st, stat_err = _safe_stat(path)
+        if stat_err or st is None:
             info["errors"] = 1
+            return info
+        info["file_count"] = 1
+        info["total_bytes"] = st.st_size
+        ts = dt.datetime.fromtimestamp(st.st_mtime, tz=dt.timezone.utc).isoformat()
+        info["oldest_mtime"] = ts
+        info["newest_mtime"] = ts
+        info["span_days"] = 0.0
         return info
 
     info["kind"] = "dir"
@@ -356,24 +590,31 @@ def _inspect_history_path(
     errors = 0
     truncated = False
 
-    for root, _dirs, files in os.walk(path, followlinks=False):
-        for fname in files:
-            if count >= max_files:
-                truncated = True
-                break
-            fpath = Path(root) / fname
-            try:
-                st = fpath.stat()
+    def _on_walk_error(_exc: OSError) -> None:
+        nonlocal errors
+        errors += 1
+
+    try:
+        for root, _dirs, files in os.walk(path, followlinks=False, onerror=_on_walk_error):
+            for fname in files:
+                if count >= max_files:
+                    truncated = True
+                    break
+                fpath = Path(root) / fname
+                st, stat_err = _safe_stat(fpath)
+                if stat_err or st is None:
+                    errors += 1
+                    continue
                 count += 1
                 total_bytes += st.st_size
                 if oldest is None or st.st_mtime < oldest:
                     oldest = st.st_mtime
                 if newest is None or st.st_mtime > newest:
                     newest = st.st_mtime
-            except OSError:
-                errors += 1
-        if truncated:
-            break
+            if truncated:
+                break
+    except OSError:
+        errors += 1
 
     info["file_count"] = count
     info["total_bytes"] = total_bytes
@@ -386,26 +627,70 @@ def _inspect_history_path(
     return info
 
 
+def _to_days(val: Any, kind: str) -> float | None:
+    if kind == "days":
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return float(val)
+        return None
+    if kind == "duration":
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return float(val)
+        if isinstance(val, str):
+            m = DURATION_RE.match(val)
+            if not m:
+                return None
+            num = float(m.group(1))
+            unit = m.group(2).lower()
+            mult = {"h": 1.0 / 24.0, "d": 1.0, "w": 7.0, "m": 30.0}[unit]
+            return round(num * mult, 1)
+    return None
+
+
 def _evaluate_retention(
     config_entries: list[dict[str, Any]], history_entries: list[dict[str, Any]], target_days: int
 ) -> str:
-    """180日保持の観点で簡易判定を返す (断定せず設定有無を明示)。"""
-    found_values: list[int] = []
+    """日数を表す許可キーのみで 180 日保持を判定する (複数時は最小値で安全側判定)。"""
+    configured_days: list[float] = []
+    retention_disabled = False
+
     for cfg in config_entries:
-        for k, v in cfg.get("retention_settings", {}).items():
-            if isinstance(v, (int, float)) and not isinstance(v, bool):
-                found_values.append(int(v))
-            elif isinstance(v, str) and v.isdigit():
-                found_values.append(int(v))
-    if found_values:
-        if any(v >= target_days for v in found_values):
-            return f"ok_configured (>= {target_days}d)"
-        return f"below_target (configured={found_values}, target={target_days}d)"
+        settings = cfg.get("retention_settings", {})
+        enabled_flags: dict[str, bool] = {}
+        for k, v in settings.items():
+            norm = k.lower()
+            if norm.endswith(".enabled") and isinstance(v, bool):
+                enabled_flags[norm.rsplit(".", 1)[0]] = v
+                if v is False:
+                    retention_disabled = True
+        for k, v in settings.items():
+            norm = k.lower()
+            kind = ALLOWED_RETENTION_KEYS.get(norm)
+            if kind in ("days", "duration"):
+                parent = norm.rsplit(".", 1)[0] if "." in norm else ""
+                if parent and enabled_flags.get(parent) is False:
+                    continue
+                days = _to_days(v, kind)
+                if days is not None:
+                    configured_days.append(days)
+
+    any_truncated = any(h.get("truncated") for h in history_entries if h.get("exists"))
+    trunc_suffix = ", truncated_lower_bound" if any_truncated else ""
+
+    if configured_days:
+        min_days = min(configured_days)
+        if min_days >= target_days:
+            return f"ok_configured (min={min_days:g}d >= {target_days}d{trunc_suffix})"
+        return f"below_target (min={min_days:g}d < {target_days}d{trunc_suffix})"
+
+    if retention_disabled:
+        return f"auto_cleanup_disabled_in_config{trunc_suffix}"
 
     existing_hist = [h for h in history_entries if h["exists"] and h["file_count"] > 0]
     if not existing_hist:
         return "not_detected_or_no_history"
-    max_span = max((h["span_days"] or 0) for h in existing_hist)
+    max_span = max((h["span_days"] or 0.0) for h in existing_hist)
+    if any_truncated:
+        return f"unset_in_config (observed_span>={max_span}d, truncated_lower_bound, verify_default)"
     return f"unset_in_config (observed_span={max_span}d, verify_default)"
 
 
@@ -421,10 +706,21 @@ def collect_environment(
     specs = _agent_specs(home, appdata, local_appdata)
     agents: list[dict[str, Any]] = []
     for spec in specs:
-        existing_roots = [
-            _format_path(r, home, mask_home) for r in spec["roots"] if r.exists()
+        existing_roots: list[str] = []
+        for r in spec["roots"]:
+            r_exists, r_err = _safe_exists(r)
+            if r_exists or r_err:
+                label = _format_path(r, home, mask_home)
+                if r_err:
+                    label = f"{label} [unreadable: {r_err}]"
+                existing_roots.append(label)
+
+        configs = [
+            _inspect_config_file(
+                c["path"], home, mask_home, explicit_sensitive=bool(c.get("sensitive"))
+            )
+            for c in spec["config_files"]
         ]
-        configs = [_inspect_config_file(p, home, mask_home) for p in spec["config_files"]]
         histories = [
             _inspect_history_path(p, home, mask_home, max_files)
             for p in spec["history_paths"]
@@ -486,9 +782,15 @@ def render_markdown(report: dict[str, Any]) -> str:
         cfg_count = len(a["configs"])
         hist_files = sum(h["file_count"] for h in a["histories"])
         hist_bytes = sum(h["total_bytes"] for h in a["histories"])
+        any_trunc = any(h.get("truncated") for h in a["histories"])
         max_span = max((h["span_days"] or 0.0 for h in a["histories"]), default=0.0)
-        hist_str = f"{hist_files} ({_human_size(hist_bytes)})" if a["histories"] else "-"
-        span_str = f"{max_span} 日" if a["histories"] else "-"
+        if a["histories"]:
+            plus = "+" if any_trunc else ""
+            hist_str = f"{hist_files}{plus} ({_human_size(hist_bytes)}{plus})"
+            span_str = f"{max_span} 日以上 (上限到達・下限値)" if any_trunc else f"{max_span} 日"
+        else:
+            hist_str = "-"
+            span_str = "-"
         lines.append(
             f"| {a['name']} | {status} | {cfg_count} | {hist_str} | {span_str} | `{a['retention_assessment']}` |"
         )
@@ -507,9 +809,10 @@ def render_markdown(report: dict[str, Any]) -> str:
         if a["histories"]:
             lines.append("- 履歴・ログ保存先:")
             for h in a["histories"]:
-                trunc = " [走査上限到達]" if h["truncated"] else ""
+                trunc = " [走査上限到達・下限値]" if h["truncated"] else ""
+                err = f" [読取エラー {h['errors']} 件]" if h["errors"] else ""
                 lines.append(
-                    f"  - `{h['path']}` ({h['kind']}, {h['file_count']} files, {_human_size(h['total_bytes'])}, span={h['span_days']}d){trunc}"
+                    f"  - `{h['path']}` ({h['kind']}, {h['file_count']} files, {_human_size(h['total_bytes'])}, span={h['span_days']}d){trunc}{err}"
                 )
         lines.append(f"- 確認メモ: {a['recommended_retention_note']}")
         lines.append("")
@@ -517,7 +820,18 @@ def render_markdown(report: dict[str, Any]) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+def _configure_utf8_stdio() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        reconf = getattr(stream, "reconfigure", None)
+        if callable(reconf):
+            try:
+                reconf(encoding="utf-8", errors="replace")
+            except OSError:
+                pass
+
+
 def main(argv: list[str] | None = None) -> int:
+    _configure_utf8_stdio()
     parser = argparse.ArgumentParser(
         description="全 AI コーディングエージェントの設定と履歴保持状態を読み取り専用で収集する"
     )
@@ -550,7 +864,12 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     home = args.root.expanduser().resolve() if args.root else Path.home().resolve()
-    if not home.is_dir():
+    is_dir = False
+    try:
+        is_dir = home.is_dir()
+    except OSError:
+        is_dir = False
+    if not is_dir:
         print(f"error: directory not found: {home}", file=sys.stderr)
         return 2
 
