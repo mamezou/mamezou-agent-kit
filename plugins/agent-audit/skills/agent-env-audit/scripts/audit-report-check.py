@@ -13,38 +13,47 @@ import sys
 from pathlib import Path
 
 HEADING_RE = re.compile(r"^[ ]{0,3}##[ \t]+(.+?)[ \t#]*$")
-FENCE_OPEN_RE = re.compile(r"^[ ]{0,3}(`{3,}|~{3,})")
+BACKTICK_FENCE_OPEN_RE = re.compile(r"^[ ]{0,3}(`{3,})[^`]*$")
+TILDE_FENCE_OPEN_RE = re.compile(r"^[ ]{0,3}(~{3,}).*$")
 
-# 秘密情報の典型パターン (Anthropic 等より具体的なプレフィックスを先に判定し重複報告を避ける)
+# 秘密情報の典型パターン (re.ASCII で日本語隣接も検出し、具体的なプレフィックスを先に判定)
 SECRET_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
-    ("Anthropic API キー", re.compile(r"\bsk-ant-[A-Za-z0-9_-]{16,}\b")),
+    ("Anthropic API キー", re.compile(r"\bsk-ant-[A-Za-z0-9_-]{16,}\b", re.ASCII)),
     (
         "OpenAI/汎用 sk- キー",
-        re.compile(r"\bsk-(?!ant-)(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{20,}\b"),
+        re.compile(
+            r"\bsk-(?!ant-)(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{20,}\b",
+            re.ASCII,
+        ),
     ),
-    ("GitHub トークン", re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b")),
-    ("GitHub Fine-Grained PAT", re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b")),
-    ("AWS Access Key ID", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
-    ("Google API Key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
-    ("Slack トークン", re.compile(r"\bxox[baprs]-[0-9A-Za-z-]{10,}\b")),
-    ("JWT トークン", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")),
-    ("秘密鍵ブロック", re.compile(r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----")),
+    ("GitHub トークン", re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b", re.ASCII)),
+    ("GitHub Fine-Grained PAT", re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b", re.ASCII)),
+    ("AWS Access Key ID", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b", re.ASCII)),
+    ("Google API Key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b", re.ASCII)),
+    ("Slack トークン", re.compile(r"\bxox[baprs]-[0-9A-Za-z-]{10,}\b", re.ASCII)),
+    (
+        "JWT トークン",
+        re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b", re.ASCII),
+    ),
+    ("秘密鍵ブロック", re.compile(r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----", re.ASCII)),
 ]
 
-# URL や HTTP エンドポイント例を絶対パス誤検知から除外するためのマスク
+# Web URL と数値 ID のみの REST API 例を絶対パス誤検知から除外するためのマスク
 URL_RE = re.compile(r"https?://[^\s`\"'<>)\]]+")
-HTTP_ENDPOINT_RE = re.compile(r"\b(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)[ \t]+/[^\s`\"'<>)\]]+")
+HTTP_USERS_API_RE = re.compile(
+    r"\b(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)[ \t]+/Users/[0-9]+(?:/[^\s`\"'<>)\]]*)?"
+)
 
-# ローカル絶対パス (POSIX / Windows / JSON エスケープ / Claude プロジェクト履歴ディレクトリ名)
+# ローカル絶対パス (POSIX / WSL / file:// / Windows \・\\・/ / Claude プロジェクト履歴ディレクトリ名)
 POSIX_ABS_PATH_RE = re.compile(
-    r"(?<![A-Za-z0-9_./:-])(?:/home/|/Users/)[^\s/\\`\"'<>|,:;()\[\]]+(?=/|[\s`\"'<>|,:;()\[\]]|$)"
+    r"(?<![A-Za-z0-9_.])(?:/home/|/Users/|/mnt/[A-Za-z]/Users/)[^\s/\\`\"'<>|,:;()\[\]]+(?=/|[\s`\"'<>|,:;()\[\]]|$)"
 )
 WIN_ABS_PATH_RE = re.compile(
-    r"(?<![A-Za-z0-9_])[A-Za-z]:(?:\\\\|\\)Users(?:\\\\|\\)[^\\/`\"'<>|\r\n,:;()\[\]]+",
+    r"(?<![A-Za-z0-9_])[A-Za-z]:(?:\\\\|\\|/)Users(?:\\\\|\\|/)[^\\/`\"'<>|\r\n,:;()\[\]]+",
     re.IGNORECASE,
 )
 CLAUDE_PROJECT_SLUG_RE = re.compile(
-    r"(?<![A-Za-z0-9])-(?:home|Users)-[A-Za-z0-9._-]+-[A-Za-z0-9._-]+"
+    r"(?<![A-Za-z0-9-])-(?:home|Users)-[A-Za-z0-9._-]+-[A-Za-z0-9._-]+"
 )
 
 # 必須セクション判定キーワード (異なる H2 見出しで 1 対 1 に満たすこと)
@@ -88,7 +97,7 @@ def _match_required_sections(headings: list[str]) -> list[str]:
 
 def _has_local_abs_path(line: str) -> bool:
     sanitized = URL_RE.sub(" ", line)
-    sanitized = HTTP_ENDPOINT_RE.sub(" ", sanitized)
+    sanitized = HTTP_USERS_API_RE.sub(" ", sanitized)
     return bool(
         POSIX_ABS_PATH_RE.search(sanitized)
         or WIN_ABS_PATH_RE.search(sanitized)
@@ -105,7 +114,7 @@ def check_report(text: str, *, allow_local_paths: bool = False) -> list[str]:
 
     for lineno, line in enumerate(text.splitlines(), start=1):
         if not in_fence:
-            fm = FENCE_OPEN_RE.match(line)
+            fm = BACKTICK_FENCE_OPEN_RE.match(line) or TILDE_FENCE_OPEN_RE.match(line)
             if fm:
                 marker = fm.group(1)
                 in_fence = True

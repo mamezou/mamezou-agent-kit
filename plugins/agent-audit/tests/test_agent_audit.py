@@ -50,12 +50,16 @@ def test_sensitive_files_and_symlinks_are_never_read(tmp_path: Path, monkeypatch
     apps = gh_dir / "apps.json"
     apps.write_text('{"app": {"oauth_token": "ghu_appsecret9876543210"}}', encoding="utf-8")
 
-    # 設定ファイルが機密ファイルへの symlink の場合も読まない
+    # 設定ファイルが機密ファイルへの symlink (名前が一致するもの・フルパスが機密指定のもの両方) でも読まない
     secret_target = tmp_path / "my_oauth_credentials.json"
     secret_target.write_text('{"secret": "symlink-secret-value"}', encoding="utf-8")
     claude_dir = tmp_path / ".claude"
     claude_dir.mkdir()
     (claude_dir / "settings.json").symlink_to(secret_target)
+
+    codex_dir = tmp_path / ".codex"
+    codex_dir.mkdir()
+    (codex_dir / "config.json").symlink_to(copilot_cfg)
 
     read_paths: list[Path] = []
     orig_read_text = Path.read_text
@@ -73,6 +77,7 @@ def test_sensitive_files_and_symlinks_are_never_read(tmp_path: Path, monkeypatch
     assert hosts not in read_paths
     assert apps not in read_paths
     assert (claude_dir / "settings.json") not in read_paths
+    assert (codex_dir / "config.json") not in read_paths
     assert "gho_supersecret" not in serialized
     assert "ghu_secret" not in serialized
     assert "symlink-secret-value" not in serialized
@@ -81,6 +86,7 @@ def test_sensitive_files_and_symlinks_are_never_read(tmp_path: Path, monkeypatch
     for c in agents["github-copilot"]["configs"]:
         assert c["status"] == "skipped_sensitive"
     assert agents["claude-code"]["configs"][0]["status"] == "skipped_sensitive"
+    assert agents["codex"]["configs"][0]["status"] == "skipped_sensitive"
 
 
 def test_retention_days_strict_evaluation_and_no_non_day_false_pass(tmp_path: Path):
@@ -242,12 +248,33 @@ def test_os_specific_cursor_history_paths(tmp_path: Path):
     assert sum(h["file_count"] for h in agents["cursor"]["histories"]) >= 2
 
 
+def test_toml_inline_table_and_invalid_table_override(tmp_path: Path):
+    """Minor 3: TOML インラインテーブル抽出と不正 TOML でのクラッシュ防止。"""
+    codex_dir = tmp_path / ".codex"
+    codex_dir.mkdir()
+    (codex_dir / "config.toml").write_text("history = { max_days = 30 }\n", encoding="utf-8")
+    report = collector.collect_environment(tmp_path, mask_home=True, target_days=180)
+    agents = {a["id"]: a for a in report["agents"]}
+    assert agents["codex"]["retention_assessment"].startswith("below_target")
+
+    # 不正 TOML (スカラーをテーブル上書き) でも AttributeError で落ちずに parse_error
+    (codex_dir / "config.toml").write_text("a = 1\n[a.b]\nc = 2\n", encoding="utf-8")
+    report2 = collector.collect_environment(tmp_path, mask_home=True, target_days=180)
+    agents2 = {a["id"]: a for a in report2["agents"]}
+    assert agents2["codex"]["configs"][0]["status"].startswith("parse_error")
+    assert "config_error" in agents2["codex"]["retention_assessment"]
+
+
 def test_collector_main_exit_codes_and_json_output(tmp_path: Path, capsys):
-    """M7: main() の --json / --markdown / 不正 --root (exit 2) を検証。"""
+    """M7 & Minor 5: main() の --json / --markdown / 不正 --root (exit 2) を検証。"""
     rc_ok = collector.main(["--root", str(tmp_path), "--json"])
     assert rc_ok == 0
     parsed = json.loads(capsys.readouterr().out)
     assert parsed["target_retention_days"] == 180
+
+    rc_md = collector.main(["--root", str(tmp_path), "--markdown"])
+    assert rc_md == 0
+    assert "# AI エージェント環境 機械収集サマリー" in capsys.readouterr().out
 
     rc_missing = collector.main(["--root", str(tmp_path / "nonexistent")])
     assert rc_missing == 2
@@ -259,7 +286,7 @@ def test_collector_main_exit_codes_and_json_output(tmp_path: Path, capsys):
 
 
 def test_audit_report_check_accepts_valid_report_and_ignores_benign_patterns():
-    """m3: 正常レポート・URL内パス・HTTPエンドポイント・sk-learn 等の単語は誤検知しない。"""
+    """m3 & Minor 4: 正常レポート・URL内パス・数値ID API・sk-learn・CLIフラグ・行頭インラインコードは誤検知しない。"""
     valid = """# 環境棚卸しレポート
 
 ## 環境情報
@@ -267,6 +294,8 @@ def test_audit_report_check_accepts_valid_report_and_ignores_benign_patterns():
 - 参考URL: https://example.com/home/alice/docs
 - API例: `GET /Users/123/profile`
 - MLパイプライン名: `sk-learn-pipeline-for-classification`
+- CLIオプション例: `--home-dir-path`
+```inline``` 行頭インラインコード付きテキスト
 
 ## 確認済み範囲と未確認事項
 - 確認済み: `~/.claude/`, `~/.gemini/`
@@ -287,6 +316,42 @@ def test_audit_report_check_accepts_valid_report_and_ignores_benign_patterns():
 1. `~/.claude/settings.json` の `cleanupPeriodDays` を 180 に変更（承認待ち）
 """
     assert checker.check_report(valid) == []
+
+
+def test_audit_report_check_detects_colon_file_wsl_slash_paths_and_japanese_adjacent_secrets(tmp_path: Path):
+    """Major 1 & Major 2 & Minor 5: 後退修正(cwd:/file:///C://mnt/c/GET /home/)と日本語隣接シークレット、main() exit 1 を検証。"""
+    bad = """# レポート
+
+## 環境情報
+- コロン直後: cwd:/home/alice/dev
+- 日本語コロン: 場所:/home/alice/dev
+- PATH内: PATH=/usr/bin:/home/alice/bin
+- file URL: file:///home/alice/dev/a.md
+- Windowsスラッシュ: C:/Users/alice/work/
+- WSLパス: /mnt/c/Users/alice/work/
+- HTTP＋homeパス: GET /home/alice/dev/
+- 日本語隣接AWS: キーはAKIAIOSFODNN7EXAMPLEです
+- 日本語隣接Anthropic: 鍵sk-ant-1234567890abcdefghijを検出
+- 日本語隣接GitHub: トークンghp_12345678901234567890を検出
+
+## 確認済み範囲と未確認事項
+ok
+
+## 棚卸しサマリー
+ok
+
+## 承認後に実行すべきアクション TOP 5
+ok
+"""
+    violations = checker.check_report(bad)
+    assert sum(1 for v in violations if "ローカル絶対パス" in v) == 7
+    assert any("AWS Access Key ID" in v for v in violations)
+    assert any("Anthropic API キー" in v for v in violations)
+    assert any("GitHub トークン" in v for v in violations)
+
+    bad_file = tmp_path / "bad.md"
+    bad_file.write_text(bad, encoding="utf-8")
+    assert checker.main([str(bad_file)]) == 1
 
 
 def test_audit_report_check_detects_secrets_paths_and_single_heading_bypass():

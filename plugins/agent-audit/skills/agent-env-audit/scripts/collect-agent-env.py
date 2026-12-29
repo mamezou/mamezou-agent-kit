@@ -97,13 +97,25 @@ def _safe_is_symlink(path: Path) -> bool:
         return False
 
 
-def _is_sensitive_path(path: Path, explicit_sensitive: bool = False) -> bool:
+def _is_sensitive_path(
+    path: Path,
+    explicit_sensitive: bool = False,
+    sensitive_paths: set[Path] | None = None,
+) -> bool:
     if explicit_sensitive or SENSITIVE_NAME_RE.search(path.name):
         return True
+    if sensitive_paths:
+        try:
+            if path.resolve(strict=False) in sensitive_paths:
+                return True
+        except OSError:
+            return True
     if _safe_is_symlink(path):
         try:
-            resolved_name = path.resolve(strict=False).name
-            if SENSITIVE_NAME_RE.search(resolved_name):
+            resolved = path.resolve(strict=False)
+            if SENSITIVE_NAME_RE.search(resolved.name):
+                return True
+            if sensitive_paths and resolved in sensitive_paths:
                 return True
         except OSError:
             return True
@@ -432,8 +444,36 @@ def _extract_retention_from_mapping(data: Any, prefix: str = "") -> dict[str, An
     return found
 
 
+def _parse_toml_scalar(raw_val: str) -> Any:
+    raw_val = raw_val.strip()
+    if raw_val.startswith(('"', "'")):
+        quote = raw_val[0]
+        m = re.match(rf"{quote}((?:\\.|[^{quote}])*){quote}", raw_val)
+        return m.group(1) if m else raw_val.strip(quote)
+    token = raw_val.split("#", 1)[0].strip()
+    low = token.lower()
+    if low == "true":
+        return True
+    if low == "false":
+        return False
+    if re.fullmatch(r"\d+(?:_\d+)*", token):
+        return int(token.replace("_", ""))
+    return token
+
+
+def _parse_toml_inline_table(inner: str) -> dict[str, Any]:
+    tbl: dict[str, Any] = {}
+    for item in inner.split(","):
+        item = item.strip()
+        if not item or "=" not in item:
+            continue
+        k, v = [p.strip() for p in item.split("=", 1)]
+        tbl[k.strip("\"'")] = _parse_toml_scalar(v)
+    return tbl
+
+
 def _parse_toml_fallback(text: str) -> dict[str, Any]:
-    """Python 3.9/3.10 用の簡易 TOML パーサ (インラインコメント・アンダースコア数値対応)。"""
+    """Python 3.9/3.10 用の簡易 TOML パーサ (インラインコメント・アンダースコア数値・インラインテーブル対応)。"""
     root: dict[str, Any] = {}
     current = root
     for raw_line in text.splitlines():
@@ -441,36 +481,31 @@ def _parse_toml_fallback(text: str) -> dict[str, Any]:
         if not line or line.startswith("#"):
             continue
         if line.startswith("["):
-            # `[section] # comment` のような行を安全に処理
             header = line.split("#", 1)[0].strip()
             if header.startswith("[") and header.endswith("]"):
                 sec_name = header.strip("[]").strip()
                 current = root
                 for part in sec_name.split("."):
                     part = part.strip().strip("\"'")
-                    if part:
-                        current = current.setdefault(part, {})
+                    if not part:
+                        continue
+                    nxt = current.get(part)
+                    if nxt is None:
+                        nxt = {}
+                        current[part] = nxt
+                    elif not isinstance(nxt, dict):
+                        raise ValueError(f"invalid TOML table override at {sec_name!r}")
+                    current = nxt
             continue
         if "=" not in line:
             continue
         key, raw_val = [part.strip() for part in line.split("=", 1)]
         key = key.strip("\"'")
-        # 文字列外のインラインコメントを除去
-        if raw_val.startswith(('"', "'")):
-            quote = raw_val[0]
-            m = re.match(rf"{quote}((?:\\.|[^{quote}])*){quote}", raw_val)
-            val: Any = m.group(1) if m else raw_val.strip(quote)
+        no_comment = raw_val.split("#", 1)[0].strip()
+        if no_comment.startswith("{") and no_comment.endswith("}"):
+            val: Any = _parse_toml_inline_table(no_comment[1:-1])
         else:
-            token = raw_val.split("#", 1)[0].strip()
-            low = token.lower()
-            if low == "true":
-                val = True
-            elif low == "false":
-                val = False
-            elif re.fullmatch(r"\d+(?:_\d+)*", token):
-                val = int(token.replace("_", ""))
-            else:
-                val = token
+            val = _parse_toml_scalar(raw_val)
         current[key] = val
     return root
 
@@ -482,22 +517,28 @@ def _parse_toml_text(text: str) -> dict[str, Any]:
 
 
 def _inspect_config_file(
-    path: Path, home: Path, mask_home: bool, *, explicit_sensitive: bool = False
+    path: Path,
+    home: Path,
+    mask_home: bool,
+    *,
+    explicit_sensitive: bool = False,
+    sensitive_paths: set[Path] | None = None,
 ) -> dict[str, Any]:
     exists, exist_err = _safe_exists(path)
-    lstat_res, _ = _safe_lstat(path)
+    lstat_res, lstat_err = _safe_lstat(path)
     is_link = _safe_is_symlink(path)
+    access_err = exist_err or (lstat_err if lstat_err == "PermissionError" else None)
 
     entry: dict[str, Any] = {
         "path": _format_path(path, home, mask_home),
-        "exists": exists or (lstat_res is not None) or (exist_err is not None),
+        "exists": exists or (lstat_res is not None) or (access_err is not None),
         "is_symlink": is_link,
         "size_bytes": None,
         "retention_settings": {},
         "status": "missing",
     }
-    if exist_err:
-        entry["status"] = f"unreadable ({exist_err})"
+    if access_err:
+        entry["status"] = f"unreadable ({access_err})"
         return entry
     if not exists:
         if is_link and lstat_res is not None:
@@ -510,7 +551,9 @@ def _inspect_config_file(
         return entry
     entry["size_bytes"] = st.st_size
 
-    if _is_sensitive_path(path, explicit_sensitive=explicit_sensitive):
+    if _is_sensitive_path(
+        path, explicit_sensitive=explicit_sensitive, sensitive_paths=sensitive_paths
+    ):
         entry["status"] = "skipped_sensitive"
         return entry
 
@@ -674,24 +717,39 @@ def _evaluate_retention(
                     configured_days.append(days)
 
     any_truncated = any(h.get("truncated") for h in history_entries if h.get("exists"))
-    trunc_suffix = ", truncated_lower_bound" if any_truncated else ""
+    any_cfg_err = any(
+        c.get("exists") and (str(c.get("status", "")).startswith(("parse_error", "unreadable")))
+        for c in config_entries
+    )
+    any_hist_err = any(h.get("exists") and h.get("errors", 0) > 0 for h in history_entries)
+
+    notes: list[str] = []
+    if any_truncated:
+        notes.append("truncated_lower_bound")
+    if any_cfg_err:
+        notes.append("config_error")
+    if any_hist_err:
+        notes.append("history_read_error")
+    extra = f", {', '.join(notes)}" if notes else ""
 
     if configured_days:
         min_days = min(configured_days)
         if min_days >= target_days:
-            return f"ok_configured (min={min_days:g}d >= {target_days}d{trunc_suffix})"
-        return f"below_target (min={min_days:g}d < {target_days}d{trunc_suffix})"
+            return f"ok_configured (min={min_days:g}d >= {target_days}d{extra})"
+        return f"below_target (min={min_days:g}d < {target_days}d{extra})"
 
     if retention_disabled:
-        return f"auto_cleanup_disabled_in_config{trunc_suffix}"
+        return f"auto_cleanup_disabled_in_config ({', '.join(notes)})" if notes else "auto_cleanup_disabled_in_config"
 
     existing_hist = [h for h in history_entries if h["exists"] and h["file_count"] > 0]
     if not existing_hist:
+        if any_cfg_err or any_hist_err:
+            return f"unverifiable ({', '.join(notes)})"
         return "not_detected_or_no_history"
     max_span = max((h["span_days"] or 0.0) for h in existing_hist)
     if any_truncated:
-        return f"unset_in_config (observed_span>={max_span}d, truncated_lower_bound, verify_default)"
-    return f"unset_in_config (observed_span={max_span}d, verify_default)"
+        return f"unset_in_config (observed_span>={max_span}d{extra}, verify_default)"
+    return f"unset_in_config (observed_span={max_span}d{extra}, verify_default)"
 
 
 def collect_environment(
@@ -704,6 +762,15 @@ def collect_environment(
     local_appdata: Path | None = None,
 ) -> dict[str, Any]:
     specs = _agent_specs(home, appdata, local_appdata)
+    sensitive_paths: set[Path] = set()
+    for spec in specs:
+        for c in spec["config_files"]:
+            if c.get("sensitive"):
+                try:
+                    sensitive_paths.add(c["path"].resolve(strict=False))
+                except OSError:
+                    pass
+
     agents: list[dict[str, Any]] = []
     for spec in specs:
         existing_roots: list[str] = []
@@ -717,7 +784,11 @@ def collect_environment(
 
         configs = [
             _inspect_config_file(
-                c["path"], home, mask_home, explicit_sensitive=bool(c.get("sensitive"))
+                c["path"],
+                home,
+                mask_home,
+                explicit_sensitive=bool(c.get("sensitive")),
+                sensitive_paths=sensitive_paths,
             )
             for c in spec["config_files"]
         ]
