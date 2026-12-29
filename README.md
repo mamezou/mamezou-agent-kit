@@ -11,6 +11,7 @@ mamezou が公開している AI エージェント向けの Skill・エージ�
 | [docs-tools](plugins/docs-tools/) | エージェント + Skill | 文書作業の分担。差分レビュー・リポジトリ調査の読み取り専用エージェント、長い資料の構成の骨子と点検、設計判断の記録(ADR)の作成と検査 (`adr-writer`)、個人を責めない (blameless) 形式の障害報告書 (ポストモーテム) の作成と構成検査 (`write-postmortem`)、障害対応・オンコール・エスカレーション用の運用 Runbook の作成と構成検査 (`runbook-writer`)、構成図や設計書からの脅威モデリング報告書の作成と検査 (`threat-model-writer`)、非機能要件定義書の作成と記入漏れ・曖昧表現の検査 (`nfr-writer`)、監視・SLO設計書の作成と構成検査 (`observability-design`)、システム移行・リリース切り替えのカットオーバー計画書の作成と構成検査 (`cutover-plan`)、性能・負荷試験計画書の作成と必須項目・数値基準の検査 (`performance-test-plan`)、REST API 設計書の作成と対応漏れ・矛盾の検査 (`api-design-writer`)、システムテスト全体計画書の作成と入退場基準・必須項目の検査 (`system-test-plan`)、計画の図解ページ作成、送付文面の実例利用と型と送付前チェック、作業ログ、前のセッションの会話の記録の検索、Codex CLI / Antigravity CLI (Gemini) へのクロスレビュー依頼 |
 | [sdd](plugins/sdd/) | Skill | 実務フルスタックの仕様駆動開発(SDD)。案件規模に応じた3段階ティア(Lite / Standard / Enterprise)の初期化と進行ガイド (`sdd-init`)、機能要件・受け入れ条件定義書の作成と検査 (`req-writer`)、軽量1枚版と詳細ハブ版を備えた技術設計書の作成と検査 (`design-writer`)、データモデル・ER図・状態遷移設計書の作成と検査 (`data-design-writer`)、スコープ宣言と依存DAG検査を備えた実装タスク分解 (`task-planner`)、文書間トレーサビリティ・数値逆転・テストAC証跡・契約境界Git差分の横断検査 (`sdd-check`) |
 | [agent-audit](plugins/agent-audit/) | Skill | 全 AI コーディングエージェント横断の棚卸し・監査。設定と履歴保持期間(最低6ヶ月)・過去ログ監査 (`agent-env-audit`、Linux / macOS / Windows 対応の読み取り専用収集スクリプトとレポート検査スクリプト付き)、コードベースの Slop 全件監査と別エージェント反証 (`slop-audit`)、遅い・不安定・無意味なテストの棚卸し (`test-purge-audit`)、放置 PR・Open Issue の承認ゲート付き棚卸し (`backlog-triage`)、クラウド課金と待ち時間の無駄棚卸し (`cost-latency-audit`) |
+| [t3-team](plugins/t3-team/) | Skill | T3 Code 上の複数スレッド・スレッドグループ・定期タスクを、窓口スレッド(`👑 Maestro`)と案件別担当スレッドの2階層を基本に編成・点検する T3 Code 専用 Skill。共通安全境界・役割シート・引き継ぎメモ・定期タスク手順のテンプレートと、秘密情報混入や参照切れを検出するオフライン検査スクリプト (`t3-team-check.py`) 付き |
 
 hook は操作と応答を検査して止める道具、Skill は作業のときに読み込まれる知識、エージェントは調査やレビューを引き受ける読み取り専用の分担先です。
 エージェントごとの対応範囲は次のとおりです。
@@ -18,6 +19,7 @@ hook は操作と応答を検査して止める道具、Skill は作業のとき
 - `architecture-diagram`・`pptx-design`・`ui-design`・`sdd`・`agent-audit`: `SKILL.md` 形式(Agent Skills)に対応する各種エージェントで利用できます
 - `docs-tools`: 収録 Skill は各種エージェントで利用できます。サブエージェント定義(`agents/`)と、Claude Code の会話の記録を読む機能(`session-recall`、`draft-precheck` の `code-origin.sh`)は Claude Code 前提です
 - `harness-ja`: hook（クラウド変更・送付検査・SDD コミット前ゲート等）と `harness-init`・`harness-review`・`project-rules` は Claude Code 専用です。自己検証スキルを配置する `verify-init` と、指示ファイルを削ぎ落としつつ安全境界を整理する `security-model` は各種エージェントで利用できます
+- `t3-team`: T3 Code 専用です。T3 Code 上で動く各種エージェント(Claude Code / Codex / Antigravity 等)から利用でき、`t3_project_*`・`t3_thread_*`・`schedule_task` などの T3 Code MCP ツールを前提とします
 
 ## インストール
 
@@ -34,6 +36,7 @@ Claude Code を起動し、次のコマンドを実行します。install は必
 /plugin install docs-tools@mamezou-agent-kit
 /plugin install sdd@mamezou-agent-kit
 /plugin install agent-audit@mamezou-agent-kit
+/plugin install t3-team@mamezou-agent-kit
 ```
 
 harness-ja の導入後、利用者は利用側プロジェクトで `/harness-ja:harness-init` を実行します。
@@ -51,7 +54,7 @@ harness-ja の導入後、利用者は利用側プロジェクトで `/harness-j
 | Google Antigravity | `.agents/skills/<スキル名>/` | `~/.gemini/config/skills/<スキル名>/`(または `~/.agents/skills/<スキル名>/`) |
 | Claude Code(手動配置) | `.claude/skills/<スキル名>/` | `~/.claude/skills/<スキル名>/` |
 
-`architecture-diagram`・`pptx-design`・`ui-design` はプラグイン直下に `SKILL.md` があるためフォルダごとコピーし、`docs-tools`（`plugins/docs-tools/skills/` 配下）や `harness-ja` の `verify-init`・`security-model`（`plugins/harness-ja/skills/` 配下）は必要な Skill フォルダをコピーします。
+`architecture-diagram`・`pptx-design`・`ui-design`・`t3-team`（T3 Code 利用時）はプラグイン直下に `SKILL.md` があるためフォルダごとコピーし、`docs-tools`（`plugins/docs-tools/skills/` 配下）や `harness-ja` の `verify-init`・`security-model`（`plugins/harness-ja/skills/` 配下）は必要な Skill フォルダをコピーします。
 
 ```sh
 git clone https://github.com/mamezou/mamezou-agent-kit
