@@ -1,6 +1,6 @@
 {
   "name": "mamezou-agent-kit",
-  "description": "mamezou の AI エージェント向け Skill・エージェント・hook 集(Claude Code marketplace 互換)。クラウド運用の hook、構成図の Skill、PowerPoint スライド設計の Skill、引き算の画面 UI 設計の Skill、文書作業のエージェントと Skill、仕様駆動開発(SDD)の Skill、全 AI エージェント横断の棚卸し・監査 Skill",
+  "description": "mamezou の AI エージェント向け Skill・エージェント・hook 集(Claude Code marketplace 互換)。クラウド運用の hook、構成図の Skill、PowerPoint スライド設計の Skill、引き算の画面 UI 設計の Skill、文書作業のエージェントと Skill、仕様駆動開発(SDD)の Skill、全 AI エージェント横断の棚卸し・監査 Skill、T3 Code 向けのマルチスレッド・定期タスク編成 Skill",
   "owner": {
     "name": "mamezou",
     "url": "https://github.com/mamezou"
@@ -46,6 +46,12 @@
       "name": "agent-audit",
       "source": "./plugins/agent-audit",
       "description": "全 AI コーディングエージェント横断の棚卸し・監査プラグイン。設定と履歴保持期間・過去ログ監査 (agent-env-audit)、コードベースの Slop 全件監査と反証 (slop-audit)、遅い・不安定・無意味なテストの棚卸し (test-purge-audit)、放置 PR・Open Issue の承認ゲート付き棚卸し (backlog-triage)、クラウド課金と待ち時間の無駄棚卸し (cost-latency-audit)",
+      "category": "productivity"
+    },
+    {
+      "name": "t3-team",
+      "source": "./plugins/t3-team",
+      "description": "T3 Code の複数スレッドと定期タスクを、窓口スレッド（Maestro）と案件別担当スレッドの2階層を基本に編成・運用するための Skill。役割シート・引き継ぎメモ・共通安全境界・定期タスク手順のテンプレートと、秘密情報混入や参照切れを検出するオフライン検査スクリプト付き",
       "category": "productivity"
     }
   ]
