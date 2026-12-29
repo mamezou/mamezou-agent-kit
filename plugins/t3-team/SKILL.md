@@ -32,14 +32,14 @@ T3 Code 上に散らばりがちな会話スレッドと定期タスクを、**1
 
 ### 1. 環境とツールスキーマの確認（読み取りのみ）
 
-1. **必須ツールの確認**: 利用可能なツール一覧（および `tool_search` がある環境ではツール検索）から `t3_project_list`、`t3_project_create`、`t3_thread_list`、`t3_thread_launch`、`t3_thread_send`、`t3_thread_organize`、`t3_thread_wait`、`t3_thread_read`、`schedule_task`、`list_scheduled_tasks`、`run_scheduled_task_now`、`orchestrator_capabilities` のスキーマを確認する。T3 Code 環境でない場合はその旨を伝えて停止する。
+1. **必須ツールの確認**: 利用可能なツール一覧（および `tool_search` がある環境ではツール検索）から `t3_project_list`、`t3_project_create`、`t3_project_update`、`t3_thread_list`、`t3_thread_launch`、`t3_thread_configure`、`t3_thread_send`、`t3_thread_organize`、`t3_thread_wait`、`t3_thread_read`、`schedule_task`、`list_scheduled_tasks`、`run_scheduled_task_now`、`orchestrator_capabilities` のスキーマを確認する。T3 Code 環境でない場合はその旨を伝えて停止する。
 2. **Thread groups の確認**: `t3_thread_group` が利用可能か確認する。見つからない場合は `Settings → Labs → Thread groups` が無効（または利用中のバージョンで未有効化）の可能性があるため、次の2択を案内する。
    - `Settings → Labs → Thread groups` を有効化し、コマンドパレットから `Restart agent session` を実行して再開する
    - グループ機能を使わず、スレッドタイトル先頭に `[案件名]` を付けて2階層で編成する
 3. **全件の棚卸し（ページング・プロジェクト横断）**:
    - `t3_project_list` と `t3_thread_list({ allProjects: true })` を、`cursor` / 次ページが無くなるまで全件取得する。
    - `list_scheduled_tasks` は `projectId` 省略時に現在プロジェクトしか返さないため、取得した各プロジェクトの `projectId` ごとに呼び出して既存の定期タスクを漏れなく把握する。
-   - `orchestrator_capabilities` で利用可能なプロバイダ・モデル一覧を取得する。
+   - `orchestrator_capabilities` で利用可能なプロバイダ・モデル・思考オプション（`thought_level` / `reasoningEffort` / `effort` 等）を取得し、あわせて T3 Code 稼働マシンのシステムタイムゾーン（`Etc/UTC` 等）を確認する（`schedule_task` の `timeOfDay` 換算に使う）。
 
 ### 2. 現状要約と最小ヒアリング
 
@@ -71,7 +71,10 @@ T3 Code 上に散らばりがちな会話スレッドと定期タスクを、**1
 
 プラン作成のルール:
 - 既定は **2階層（`👑 Maestro` ＋ 案件別担当スレッド 1本ずつ）**。3階層（案件リーダー `👑` ＋ 配下担当 1〜3本）は依頼者が望むか定例業務が明確に分かれる案件だけに留める。
-- モデルは `orchestrator_capabilities` で利用可能なモデルの中から選び、窓口・判断役に上位モデル、定型ルーチンに軽量・低コストモデルを割り当てる。
+- **モデル選定と思考レベルの明示（トークン過剰消費の防止）**:
+  - `orchestrator_capabilities` で確認したモデルと `options` から選ぶ。上位モデルはオプションを省略すると推論レベルが既定で `high`（例: `thought_level: "high"`）になり、窓口の振り分けや定例確認だけでトークンと待ち時間を大量に消費するため、**常駐スレッドには必ず `medium`（または `low`）を明示指定する**。
+  - **推奨配分とクォータ分散**: `👑 Maestro` は判断力を保ちつつ長考を防ぐ「上位モデルの `medium`」、案件担当スレッドは「標準モデルの `medium`（複数プロバイダが使える環境では Gemini / Codex 等へ得意分野別に分散して単一枠の枯渇を防ぐ）」、定型の定期タスク（および管理プロジェクト既定）は上位枠を消費しない「最軽量モデル（Flash / Helium 等）」にする。重い設計・難バグ・単発クロスレビューだけを都度 `delegate_task` で上位設定へ切り出す（UI デザイン骨格だけ別モデルに委譲する場合は、日本語文言を自然な表現へ書き直すルールを添える）。
+  - 既存スレッドのモデルや思考オプションを後から変更するときは、スレッドを再作成せず `t3_thread_configure` を使う。
 - 既存スレッドを改名・グループ移動する場合は「現在のタイトル → 新しいタイトル」を明記する。
 - **依頼者の明確な承認を得るまで、ステップ 4 以降へ進まない。**
 
@@ -96,12 +99,12 @@ T3 Code 上に散らばりがちな会話スレッドと定期タスクを、**1
 
 ファイルとスレッドが相互に ID を参照するため、まだメッセージを流さずに待機状態でスレッドを作って ID を確定させる。
 
-1. **プロジェクト登録**: T3 Code に未登録の案件は `t3_project_create`（`workspaceRoot` に絶対パス、未作成フォルダなら `createWorkspaceRootIfMissing: true`）で登録する。`👑 Maestro` 用には管理ディレクトリ（例: `/home/<user>/t3-team`）をプロジェクト登録して割り当てる。
-2. **待機状態でスレッド作成**: 新規スレッドは `t3_thread_launch` で `title`・`projectId`（および必要なら `modelSelection`）を指定し、**`message` と `attachments` を省略して `idle`（停止状態）で起動**する。
+1. **プロジェクト登録**: T3 Code に未登録の案件は `t3_project_create`（`workspaceRoot` に絶対パス、未作成フォルダなら `createWorkspaceRootIfMissing: true`）で登録する。`👑 Maestro` 用には管理ディレクトリ（例: `/home/<user>/t3-team`）をプロジェクト登録し、登録後に `t3_project_update` で `defaultModelSelection` を定期タスク用の軽量モデルに設定する（`t3_project_create` 時点では既定モデルを設定できないため）。
+2. **待機状態でスレッド作成**: 新規スレッドは `t3_thread_launch` で `title`・`projectId`・`modelSelection`（`options` の思考レベル `medium` 等まで明示）を指定し、**`message` と `attachments` を省略して `idle`（停止状態）で起動**する。
    - 既存スレッドを編入する場合は新規作成せず、実行中でないことを確認したうえで、計画で承認されている場合のみ `t3_thread_update({ threadId, action: "rename", title })` で改名する。
 3. **スレッドIDの記録**: 発番された `threadId` を各 `agents/<agent-id>.md`、窓口/親スレッドの連携先欄、および `routines/<routine-id>.md` の報告先欄へ書き込む。
 4. **グループ整理とピン留め**:
-   - `t3_thread_group` が利用可能な環境では、`inputSchema` に従い案件ごとに新しい UUID と識別しやすい色を割り当ててグループ化する。新規作成したスレッドが作成元スレッドのグループへ自動編入された場合は `t3_thread_list` で再確認し、新規作成スレッドのみ付け替える（計画外の既存スレッドのグループは動かさない）。
+   - `t3_thread_group` が利用可能な環境では、`inputSchema` に従い案件ごとに新しい UUID と識別しやすい色を割り当ててグループ化する。`t3_thread_launch` 実行時に作成元スレッド名の一時グループが自動生成されて編入された場合は `t3_thread_list` で確認し、新規作成スレッド（および一時グループへ巻き込まれた作成元スレッド自身）を `ungroup` してから計画どおりのグループへ配置する（計画外の既存スレッドのグループは動かさない）。
    - `👑 Maestro` は案件グループに入れず、`t3_thread_organize({ threadId, action: "pin" })` でサイドバー上部にピン留めする。
 
 ### 6. オフライン機械検査（稼働・スケジュール登録前の必須ゲート）
