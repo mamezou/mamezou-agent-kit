@@ -5,7 +5,9 @@
 """
 
 from pathlib import Path
+import contextlib
 import importlib.util
+import io
 import os
 import re
 import subprocess
@@ -30,15 +32,17 @@ def load_module():
     return module
 
 
+MODULE = load_module()
+
+
 def run(path):
     """(終了コード, 行番号を除いた [NG] の文言の一覧, 出力の全文) を返す。"""
-    result = subprocess.run(
-        [sys.executable, str(CHECK), str(path)],
-        capture_output=True, text=True, encoding="utf-8", timeout=60,
-        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
-    )
-    messages = [m.group(1) for m in map(NG_LINE.fullmatch, result.stdout.splitlines()) if m]
-    return result.returncode, messages, result.stdout + result.stderr
+    stdout, stderr = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+        code = MODULE.main([str(CHECK), str(path)])
+    out_text = stdout.getvalue()
+    messages = [m.group(1) for m in map(NG_LINE.fullmatch, out_text.splitlines()) if m]
+    return code, messages, out_text + stderr.getvalue()
 
 
 def run_text(tmp_path, text):
@@ -99,18 +103,25 @@ def test_bad_example_fails():
                  id="duplicate-section"),
     pytest.param("時刻は日本時間 (JST) で、24 時間制で書く。", "時刻は 24 時間制で書く。",
                  "タイムラインに時間帯 (JST、UTC など) が書いてありません。章の1文目に書く", id="no-timezone"),
+    pytest.param("| 2026-03-10 09:52 |", "| 09:52 |",
+                 "タイムラインの時刻「09:52」が", id="time-without-date"),
     pytest.param("| 2026-03-10 11:40 |", "| 2026-03-10 24:00 |",
                  "タイムラインの時刻「2026-03-10 24:00」が", id="hour-24"),
     pytest.param("| 2026-03-10 11:40 |", "| 2026/03/10 11:40 |",
                  "タイムラインの時刻「2026/03/10 11:40」が", id="slash-date"),
     pytest.param("| 2026-03-10 10:22 |", "| 2026-03-10 10:02 |",
                  "タイムラインの時刻「2026-03-10 10:02」が前の行より前です。古い順に並べる", id="time-order"),
+    pytest.param("| 運用チーム | 2026-03-20 |", "|  | 2026-03-20 |",
+                 "に担当がありません。チーム名か役割で書く", id="owner-blank"),
     pytest.param("| 基盤チーム | 2026-03-31 | 対応中 |\n| テンプレート", "| 未定 | 2026-03-31 | 対応中 |\n| テンプレート",
                  "に担当がありません。チーム名か役割で書く", id="owner-undecided"),
+    pytest.param("| 2026-04-30 |", "| 未定 |", "の期限「未定」が", id="due-undecided"),
     pytest.param("| 2026-04-15 |", "| 2026-02-30 |", "の期限「2026-02-30」が", id="due-not-a-date"),
     pytest.param("| 2026-04-15 |", "| 4月中旬 |", "の期限「4月中旬」が", id="due-vague"),
     pytest.param("根本の原因である。", "根本の原因である。担当者のミスで設定が変わった。",
                  "個人を責める表現があります (「担当者」と「ミス」)", id="blame-role"),
+    pytest.param("根本の原因である。", "根本の原因である。当番の作業者のミスで設定が変わった。",
+                 "個人を責める表現があります (「作業者」と「ミス」)", id="blame-worker"),
     pytest.param("根本の原因である。", "根本の原因である。鈴木氏の確認不足が原因だった。",
                  "個人を責める表現があります (「鈴木氏」と「確認不足」)", id="blame-name"),
     pytest.param("根本の原因である。", "根本の原因である。犯人探しはしない。",
@@ -138,6 +149,13 @@ def test_single_violation(tmp_path, old, new, expected):
     code, messages, output = run_text(tmp_path, sample_with(old, new))
     assert code == 1, output
     assert len(messages) == 1 and expected in messages[0], output
+
+
+def test_dropped_root_cause_section_reports_only_missing_section(tmp_path):
+    """根本原因の章ごと削除したとき、副次エラーを出さず章の欠落1件だけを返す。"""
+    text = re.sub(r"^## 根本原因\n.*?(?=^## 対応\n)", "", SAMPLE.read_text(encoding="utf-8"), flags=re.MULTILINE | re.DOTALL)
+    code, messages, output = run_text(tmp_path, text)
+    assert (code, messages) == (1, ["必須の章「根本原因」がありません"]), output
 
 
 def test_section_order(tmp_path):

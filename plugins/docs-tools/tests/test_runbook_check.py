@@ -6,7 +6,9 @@
 """
 
 from pathlib import Path
+import contextlib
 import importlib.util
+import io
 import os
 import re
 import subprocess
@@ -33,15 +35,17 @@ def load_module():
     return module
 
 
+MODULE = load_module()
+
+
 def run(path):
     """(終了コード, 行番号を除いた [NG] の文言の一覧, 出力の全文) を返す。"""
-    result = subprocess.run(
-        [sys.executable, str(CHECK), str(path)],
-        capture_output=True, text=True, encoding="utf-8", timeout=60,
-        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
-    )
-    messages = [m.group(1) for m in map(NG_LINE.fullmatch, result.stdout.splitlines()) if m]
-    return result.returncode, messages, result.stdout + result.stderr
+    stdout, stderr = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+        code = MODULE.main([str(CHECK), str(path)])
+    out_text = stdout.getvalue()
+    messages = [m.group(1) for m in map(NG_LINE.fullmatch, out_text.splitlines()) if m]
+    return code, messages, out_text + stderr.getvalue()
 
 
 def run_text(tmp_path, text):
@@ -378,11 +382,13 @@ def test_undetected_items_and_scope_are_documented():
 
 
 def test_cache_alert_reaches_primary_oncall():
-    """キャッシュだけの異常でも、初動を担当する一次当番へ警報が届く。"""
+    """キャッシュだけの異常でも、正常値・警報条件・監視画面とともに一次当番へ警報が届く。"""
     text = SAMPLE.read_text(encoding="utf-8")
     cache_row = next(line for line in text.splitlines() if line.startswith("| キャッシュのヒット率 |"))
-    assert "`booking-oncall`" in cache_row
-    assert "`booking-infra`" in cache_row
+    assert cache_row == (
+        "| キャッシュのヒット率 | 90% 以上 | 70% を 10 分間下回る | "
+        "監視ダッシュボードの「Cache hit rate」 | `booking-oncall`、`booking-infra` |"
+    )
 
 
 def test_incident_declaration_conditions_cover_delayed_and_slow_failures():

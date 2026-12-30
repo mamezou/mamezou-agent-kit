@@ -6,7 +6,9 @@
 """
 
 from pathlib import Path
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import re
@@ -37,15 +39,17 @@ def load_module(path=CHECK):
     return module
 
 
+MODULE = load_module()
+
+
 def run(path):
     """(終了コード, 行番号を除いた [NG] の文言の一覧, 出力の全文) を返す。"""
-    result = subprocess.run(
-        [sys.executable, str(CHECK), str(path)],
-        capture_output=True, text=True, encoding="utf-8", timeout=60,
-        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
-    )
-    messages = [m.group(1) for m in map(NG_LINE.fullmatch, result.stdout.splitlines()) if m]
-    return result.returncode, messages, result.stdout + result.stderr
+    stdout, stderr = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+        code = MODULE.main([str(CHECK), str(path)])
+    out_text = stdout.getvalue()
+    messages = [m.group(1) for m in map(NG_LINE.fullmatch, out_text.splitlines()) if m]
+    return code, messages, out_text + stderr.getvalue()
 
 
 def run_text(tmp_path, text):
@@ -128,6 +132,8 @@ def test_missing_required_section_fails(tmp_path, name):
     code, messages, output = run_text(tmp_path, drop_section(sample_text(), name))
     assert code == 1, output
     assert f"必須の章「{name}」がありません" in messages, output
+    if name == "切り戻し手順":
+        assert messages == ["必須の章「切り戻し手順」がありません"], output
 
 
 def test_empty_rollback_section_fails(tmp_path):

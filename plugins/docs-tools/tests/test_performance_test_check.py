@@ -6,7 +6,9 @@
 """
 
 from pathlib import Path
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import re
@@ -29,23 +31,6 @@ BAD = TESTS / "fixtures" / "performance-test-bad.md"
 NG_LINE = re.compile(r"\[NG\] (?:[0-9]+行目: )?(.*)")
 
 
-def run(path):
-    """(終了コード, 行番号を除いた [NG] の文言の一覧, 出力の全文) を返す。"""
-    result = subprocess.run(
-        [sys.executable, str(CHECK), str(path)],
-        capture_output=True, text=True, encoding="utf-8", timeout=60,
-        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
-    )
-    messages = [m.group(1) for m in map(NG_LINE.fullmatch, result.stdout.splitlines()) if m]
-    return result.returncode, messages, result.stdout + result.stderr
-
-
-def run_text(tmp_path, text):
-    path = tmp_path / "performance-test-plan.md"
-    path.write_text(text, encoding="utf-8")
-    return run(path)
-
-
 def load_check():
     spec = importlib.util.spec_from_file_location("performance_test_check", CHECK)
     module = importlib.util.module_from_spec(spec)
@@ -54,6 +39,22 @@ def load_check():
 
 
 MODULE = load_check()
+
+
+def run(path):
+    """(終了コード, 行番号を除いた [NG] の文言の一覧, 出力の全文) を返す。"""
+    stdout, stderr = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+        code = MODULE.main([str(CHECK), str(path)])
+    out_text = stdout.getvalue()
+    messages = [m.group(1) for m in map(NG_LINE.fullmatch, out_text.splitlines()) if m]
+    return code, messages, out_text + stderr.getvalue()
+
+
+def run_text(tmp_path, text):
+    path = tmp_path / "performance-test-plan.md"
+    path.write_text(text, encoding="utf-8")
+    return run(path)
 
 
 def check_text(tmp_path, text):
@@ -700,7 +701,7 @@ def test_out_of_range_values_fail(tmp_path, key, column, value, expected):
 # ---- 矛盾 ----
 
 @pytest.mark.parametrize("window, passes", [
-    ("定常負荷時間の中央 50 分", True), ("定常負荷時間の 60 分", True), ("定常負荷時間の全体 1 時間", True), ("開始 10 分後から 70 分後まで", True),
+    ("定常負荷時間の中央 50 分", True), ("中央 50 min", True), ("定常負荷時間の 60 分", True), ("定常負荷時間の全体 1 時間", True), ("開始 10 分後から 70 分後まで", True),
     ("T+10 分〜T+70 分", True), ("立ち上げ 10 分を除く定常負荷時間", True), ("中央 50 分を 5 分ごとに集計", True), ("開始後 70 分まで", True),
     ("定常負荷時間の 90 分", False), ("2 時間", False), ("61 min", False), ("開始 10 分後から 80 分後まで", False),
 ])
@@ -708,6 +709,16 @@ def test_window_must_fit_in_steady_time(tmp_path, window, passes):
     messages = check_text(tmp_path, with_cell("PC-001", 5, window))
     assert messages == ([] if passes else [
         f"合格基準「PC-001」の測定区間「{window}」が、負荷モデルの定常負荷時間より長くなっています"])
+
+
+def test_english_unit_criteria_row_passes(tmp_path):
+    text = re.sub(
+        r"^\| PC-001 \|.*$",
+        "| PC-001 | 全体 | p95 < 0.5s | 500 msg/s 以上 | 0% | 中央 50 min |",
+        sample_text(),
+        flags=re.MULTILINE,
+    )
+    assert check_text(tmp_path, text) == []
 
 
 def test_window_is_not_compared_with_staged_steady_time(tmp_path):
