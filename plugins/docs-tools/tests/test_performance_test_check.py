@@ -762,28 +762,53 @@ def test_missing_file_returns_2(tmp_path):
     assert "計画書を読めません" in result.stderr
 
 
-def test_readme_bad_example_output_is_exact():
-    """README の不良例の出力は、行番号と件数を含めて実際の出力の全文と同じ。"""
+def test_bad_example_output_and_readme_commands():
+    """不良例の標準出力全文 (行番号と件数を含む) と、README に実行コマンド例が掲載されていることを確かめる。"""
+    script = "plugins/docs-tools/skills/performance-test-plan/scripts/performance-test-check.py"
+    sample = "plugins/docs-tools/skills/performance-test-plan/samples/ec-site-sample.md"
+    target = "plugins/docs-tools/tests/fixtures/performance-test-bad.md"
     result = subprocess.run(
-        [
-            sys.executable,
-            "plugins/docs-tools/skills/performance-test-plan/scripts/performance-test-check.py",
-            "plugins/docs-tools/tests/fixtures/performance-test-bad.md",
-        ],
+        [sys.executable, script, target],
         cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=60,
         env={**os.environ, "PYTHONIOENCODING": "utf-8"},
     )
     assert result.returncode == 1, result.stdout + result.stderr
     assert not result.stderr, result.stderr
-    command = (
-        "python3 plugins/docs-tools/skills/performance-test-plan/scripts/performance-test-check.py " + "\\" + "\n"
-        "  plugins/docs-tools/tests/fixtures/performance-test-bad.md\n"
-    )
+    assert result.stdout.splitlines() == [
+        f"検査: {target}",
+        "[NG] 必須の章「実施環境」がありません",
+        "[NG] 3行目: 試験の前提の表に「試験責任者」がありません",
+        "[NG] 8行目: 実施予定日「2026年8月20日」が 2026-07-10 の形式 (YYYY-MM-DD) の実在する日付ではありません",
+        "[NG] 11行目: 目的と対象範囲の表に区分「対象外」の行がありません",
+        "[NG] 23行目: 負荷モデルの表に「想定同時利用者数」がありません",
+        "[NG] 23行目: 負荷モデルの表に「想定データ量」がありません",
+        "[NG] 23行目: 負荷モデル「負荷モデルの種類」の値「高負荷」が「閉鎖型」、「開放型」、「混合」のどれでもありません",
+        "[NG] 24行目: 負荷モデル「1人あたりの操作間隔」の値「少し空ける」に数値と時間の単位 (例: 平均 12 秒) がありません",
+        "[NG] 32行目: シナリオ比率の合計が 80% です。100% になるように各シナリオの比率を見直す",
+        "[NG] 33行目: 試験シナリオの表の2行目で「測定対象」が空です",
+        "[NG] 39行目: 合格基準「PC-001」の応答時間「速い」に数値と時間の単位 (例: 95 パーセンタイルで 2 秒以内) がありません",
+        "[NG] 39行目: 合格基準「PC-001」の応答時間「速い」に集計方法 (例: 平均、95 パーセンタイル) がありません",
+        "[NG] 39行目: 合格基準「PC-001」の応答時間「速い」に合格の向き (以上、以下、以内、未満など) がありません",
+        "[NG] 39行目: 合格基準「PC-001」のスループット「十分な件数」に数値と単位 (例: 50 リクエスト/秒以上) がありません",
+        "[NG] 39行目: 合格基準「PC-001」のスループット「十分な件数」に合格の向き (以上、以下、以内、未満など) がありません",
+        "[NG] 39行目: 合格基準「PC-001」のエラー率「低い」に百分率の数値 (例: 0.1% 未満) がありません",
+        "[NG] 39行目: 合格基準「PC-001」のエラー率「低い」に合格の向き (以上、以下、以内、未満など) がありません",
+        "[NG] 39行目: 合格基準「PC-001」の測定区間「ピーク時」に数値と時間の単位 (例: 中央 50 分) がありません",
+        "[NG] 45行目: ボトルネック観測方法に層「データベース」の行がありません",
+        "[NG] 45行目: ボトルネック観測方法に層「インフラ」の行がありません",
+        "[NG] 45行目: 観測「OB-001」の収集間隔「随時」に数値と時間の単位 (例: 10 秒) がありません",
+        "[NG] 45行目: 観測「OB-001」のボトルネック判定の見方に数値と単位 (例: CPU 85% 以上が 3 分続く) がありません",
+        "[NG] 47行目: 章「実施手順と終了条件」に「正常終了:」の行がありません",
+        "[NG] 47行目: 章「実施手順と終了条件」に「再実施:」の行がありません",
+        "[NG] 47行目: 章「実施手順と終了条件」に「合格判定:」の行がありません",
+        "[NG] 53行目: 「中断」に止める条件の数値と単位 (例: エラー率が 5% を超える状態が 5 分続いた場合) がありません",
+        "[NG] 59行目: リスクと未確認事項「Q-001」の状態「未確認」が「未対応」、「対応中」、「確認中」、「解決済み」、「受容」、「なし」のどれでもありません",
+        "[NG] 59行目: リスクと未確認事項「Q-001」の期限「2026-08-32」が 2026-07-17 の形式 (YYYY-MM-DD) の実在する日付ではありません",
+        "NG: 28件",
+    ]
     readme = PLUGIN_README.read_text(encoding="utf-8")
-    match = re.search(re.escape(command) + r"((?:# .*\n)+)```", readme)
-    assert match, "README に performance-test-bad.md の実行例と出力がない"
-    documented = "".join(f"# {line}\n" for line in result.stdout.splitlines())
-    assert match.group(1) == documented
+    assert f"python3 {script} \\\n  {sample}\n" in readme
+    assert f"python3 {script} \\\n  {target}\n" in readme
 
 
 def test_skill_is_listed_in_readme_and_manifests():

@@ -182,7 +182,7 @@ mk_user()    { jq -cn --arg t "$1" '{type:"user",message:{role:"user",content:$t
 mk_asst()    { jq -cn --arg t "$1" '{type:"assistant",message:{role:"assistant",content:[{type:"text",text:$t}]}}'; }
 mk_read()    { jq -cn --arg p "$1" '{type:"assistant",message:{role:"assistant",content:[{type:"tool_use",name:"Read",input:{file_path:$p}}]}}'; }
 mk_write()   { jq -cn --arg p "$1" '{type:"assistant",message:{role:"assistant",content:[{type:"tool_use",name:"Write",input:{file_path:$p}}]}}'; }
-mk_toolres() { jq -cn '{type:"user",message:{role:"user",content:[{type:"tool_result",tool_use_id:"t1",content:"ok"}]}}'; }
+mk_toolres() { printf '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}\n'; }
 # ツール呼び出しと、呼び出しの ID に対応する結果 (第 2 引数 true でエラーの結果)
 mk_tool()    { jq -cn --arg id "$1" --arg n "$2" --argjson in "$3" '{type:"assistant",message:{role:"assistant",content:[{type:"tool_use",id:$id,name:$n,input:$in}]}}'; }
 mk_toolres_id() { jq -cn --arg id "$1" --argjson err "${2:-false}" '{type:"user",message:{role:"user",content:[{type:"tool_result",tool_use_id:$id,is_error:$err,content:"ok"}]}}'; }
@@ -1103,6 +1103,21 @@ rc_c=0; env -u CLAUDE_PROJECT_DIR LC_ALL=C HARNESS_CONFIG="$DPCOL" bash "$H/draf
 rc_u=0; env -u CLAUDE_PROJECT_DIR LC_ALL=C.UTF-8 HARNESS_CONFIG="$DPCOL" bash "$H/draft-precheck.sh" < "$IN/dc-tariru.json" >/dev/null 2>&1 || rc_u=$?
 rc_c2=0; env -u CLAUDE_PROJECT_DIR LC_ALL=C HARNESS_CONFIG="$DPCOL" bash "$H/draft-precheck.sh" < "$IN/dc-tariru.json" >/dev/null 2>&1 || rc_c2=$?
 check "DC-34 外側のロケールが C でも UTF-8 でも、結果が同じ (通す文 0、止める文 2・2)" "0 2 2" "$rc_c $rc_u $rc_c2"
+# 空一致・PCRE 固有構文・ASCII 単語境界/数字・CRLF・空列保持・負の上限値の単体検査
+ch_zero=$(printf 'x\n' | HARNESS_EXTRA_TERMS=$'空一致\t$\t-\nゼロ以上\ta*\t-' harness_colloquial_hits)
+check "DC-35 空文字に一致する extraTerms ($, a*) で無限ループしない" "" "$ch_zero"
+ch_pcre=$(printf '日本語NASA使用 １２３ foo1bar2bar\n' \
+  | HARNESS_EXTRA_TERMS=$'境界\t\\bNASA\\b\t宇宙機関\n数字\t\\d+\t半角数字\n非貪欲\t(?U)foo.*bar\t最短' harness_colloquial_hits)
+ch_pcre_want=$'1行: NASA → 宇宙機関 [表の行: 境界]\n1行: 1 → 半角数字 [表の行: 数字]\n1行: 2 → 半角数字 [表の行: 数字]\n1行: foo1bar → 最短 [表の行: 非貪欲]'
+check "DC-36 extraTerms の PCRE 構文 ((?U))・ASCII \\b・\\d (全角数字除外) が効く" "$ch_pcre_want" "$ch_pcre"
+ch_empty_sub=$(printf 'めっちゃ速い。\r\nめっちゃ遅い。\r\n' \
+  | HARNESS_EXTRA_TERMS=$'めっちゃ\tめっちゃ\t\tめっちゃ(?=速)' harness_colloquial_hits)
+check "DC-37 空の use と except の列保持・CRLF 行末正規化 (1行目を除外し2行目だけ検出)" "2行: めっちゃ →  [表の行: めっちゃ]" "$ch_empty_sub"
+ch_unicode_exc=$(printf '１２３個。\n数個。\n' \
+  | HARNESS_EXTRA_TERMS=$'個\t個\t点\t\\d+個' harness_colloquial_hits)
+check "DC-37b except の Unicode \\d (1行目の全角数字を除外し2行目だけ検出)" "2行: 個 → 点 [表の行: 個]" "$ch_unicode_exc"
+ch_neg_max=$(printf '枠は足りる。\n' | HARNESS_HITS_MAX=-1 harness_colloquial_hits)
+check "DC-38 HARNESS_HITS_MAX=-1 は 0 件を返す" "" "$ch_neg_max"
 run "DD-16 日付の行が 3 千行ある文 -> block (141 で終わらない)" 2 draft-precheck.sh "$DPCOL" "$IN/dc-many-d.json" "本文の日付検出"
 run "DD-17 記録の節でない見出しの日付 -> block" 2 draft-precheck.sh "$DPCOL" "$IN/dc-d-head.json" "本文の日付検出"
 run "DD-18 記録の節の中の、深い見出しの下の日付 -> pass" 0 draft-precheck.sh "$DPCOL" "$IN/dc-d-nest.json"

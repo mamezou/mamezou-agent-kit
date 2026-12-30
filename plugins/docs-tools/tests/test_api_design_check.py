@@ -191,19 +191,44 @@ def test_template_has_all_chapters_and_only_unfilled_marks(tmp_path):
     assert run(TEMPLATE)[0] == 1
 
 
-def test_bad_example_matches_readme():
-    """不良例の出力の全文が、README に載せた出力と同じ。"""
+def test_bad_example_output_and_readme_commands():
+    """不良例の標準出力全文 (行番号と件数を含む) と、README に実行コマンド例が掲載されていることを確かめる。"""
     script = "plugins/docs-tools/skills/api-design-writer/scripts/api-design-check.py"
+    sample = "plugins/docs-tools/skills/api-design-writer/samples/equipment-booking-sample.md"
     target = "plugins/docs-tools/tests/fixtures/api-design-bad.md"
     result = subprocess.run(
         [sys.executable, script, target], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=60,
         env={**os.environ, "PYTHONIOENCODING": "utf-8"},
     )
     assert (result.returncode, result.stderr) == (1, ""), result.stdout
-    command = f"python3 {script} \\\n  {target}\n"
-    match = re.search(re.escape(command) + r"((?:# .*\n)+)```", PLUGIN_README.read_text(encoding="utf-8"))
-    assert match, "README に api-design-bad.md の実行例と出力がない"
-    assert match.group(1) == "".join(f"# {line}\n" for line in result.stdout.splitlines())
+    assert result.stdout.splitlines() == [
+        f"検査: {target}",
+        "[NG] 必須の章「未確認事項」がありません",
+        "[NG] 7行目: 設計の前提の表の「設計責任者」が未設定です (「未定」)",
+        "[NG] 9行目: 最終更新日「2026年12月25日」が 2026-12-25 の形式 (YYYY-MM-DD) の実在する日付ではありません",
+        "[NG] 22行目: エンドポイント一覧「API-002」の「認可」が空です",
+        "[NG] 28行目: エンドポイント一覧「API-003」の「認可」が未設定です (「未定(後日決定)」)",
+        "[NG] 28行目: エンドポイント「API-003」の詳細定義が、章「リクエスト/レスポンス定義」にありません",
+        "[NG] 28行目: 更新系の操作「API-003」(DELETE) の方針が、章「冪等性」の表にありません",
+        "[NG] 34行目: 詳細定義「API-001」のリクエストに、オフセット方式のページングのパラメーター (例: offset、page) がありません",
+        "[NG] 34行目: 詳細定義「API-001」のリクエストに、1ページの件数のパラメーター (例: limit) がありません",
+        "[NG] 50行目: 詳細定義「API-002」の「PUT /v1/reservations」が、エンドポイント一覧の「POST /v1/reservations」 (22行目) と違います",
+        "[NG] 67行目: エラーコード「RESERVATION_CONFLICT」がエラー体系の表に定義されていません",
+        "[NG] 69行目: 詳細定義「API-009」がエンドポイント一覧にありません",
+        "[NG] 69行目: 詳細定義「API-009」に「エラー」の見出しがありません",
+        "[NG] 77行目: 詳細定義「API-009」の「レスポンス」が未設定です (「TODO」)",
+        "[NG] 77行目: 未記入の印「TODO」が残っています",
+        "[NG] 79行目: 章「エラー体系」に、エラーの本文の形がありません。JSON の例か、項目の表 (項目、型、説明) を書く",
+        "[NG] 91行目: 「認可の判定」が未設定です (「調整中」)",
+        "[NG] 97行目: 章「ページング」に「終端の判定:」の行がありません",
+        "[NG] 101行目: 既定の件数 200 件が、上限の件数 100 件より多くなっています",
+        "[NG] 111行目: 冪等性「API-002」の「方式」が未設定です (「未定」)",
+        "[NG] 121行目: 「廃止の予告期間」に期間の数値と単位 (例: 6 か月) がありません",
+        "NG: 21件",
+    ]
+    readme = PLUGIN_README.read_text(encoding="utf-8")
+    assert f"python3 {script} \\\n  {sample}\n" in readme
+    assert f"python3 {script} \\\n  {target}\n" in readme
 
 
 def test_unreadable_file_and_wrong_arguments_return_2(tmp_path):

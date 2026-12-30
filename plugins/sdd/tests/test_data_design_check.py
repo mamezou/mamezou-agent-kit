@@ -5,7 +5,9 @@
 """
 
 from pathlib import Path
+import contextlib
 import importlib.util
+import io
 import os
 import re
 import socket
@@ -60,16 +62,11 @@ MODULE = load_check()
 
 
 def run(path):
-    """別プロセスで実行し、(終了コード, 標準出力, 標準エラー) を返す。"""
-    result = subprocess.run(
-        [sys.executable, str(CHECK), str(path)],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=60,
-        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
-    )
-    return result.returncode, result.stdout, result.stderr
+    """(終了コード, 標準出力, 標準エラー) を返す。"""
+    stdout, stderr = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+        code = MODULE.main([str(CHECK), str(path)])
+    return code, stdout.getvalue(), stderr.getvalue()
 
 
 def check(tmp_path, text):

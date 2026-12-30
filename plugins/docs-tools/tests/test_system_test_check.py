@@ -786,18 +786,41 @@ def test_long_values_finish_quickly(tmp_path, value):
     assert subprocess.run([sys.executable, str(CHECK), str(path)], capture_output=True, timeout=30).returncode == 1
 
 
-def test_bad_example_matches_readme():
-    """不良例の出力の全文が、README に載せた出力と同じ。"""
+def test_bad_example_output_and_readme_commands():
+    """不良例の標準出力全文 (行番号と件数を含む) と、README に実行コマンド例が掲載されていることを確かめる。"""
     script = "plugins/docs-tools/skills/system-test-plan/scripts/system-test-check.py"
+    sample = "plugins/docs-tools/skills/system-test-plan/samples/order-system-sample.md"
     target = "plugins/docs-tools/tests/fixtures/system-test-bad.md"
     result = subprocess.run(
         [sys.executable, script, target], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=60,
         env={**os.environ, "PYTHONIOENCODING": "utf-8"},
     )
+    assert (result.returncode, result.stderr) == (1, ""), result.stdout
+    assert result.stdout.splitlines() == [
+        f"検査: {target}",
+        "[NG] 必須の章「リスク」がありません",
+        "[NG] 7行目: 計画の前提の表の「テスト責任者」が「未定」です。役割かチーム名を書く",
+        "[NG] 8行目: テスト期間「2026-08-28 から 2026-08-03」は開始日が終了日より後です",
+        "[NG] 9行目: 最終更新日「2026年7月10日」が 2026-07-10 の形式 (YYYY-MM-DD) の実在する日付ではありません",
+        "[NG] 11行目: 未記入の印「TODO」が残っています",
+        "[NG] 15行目: 章「テスト範囲」の表に必須の列「根拠」がありません",
+        "[NG] 17行目: 範囲ID「TR-001」を、どのテスト種別も参照していません。テスト種別の表の実施内容に書く",
+        "[NG] 35行目: 環境の表の1行目で「本番との差異」が空です",
+        "[NG] 35行目: 環境の表の「管理者」が「-」です。役割かチーム名を書く",
+        "[NG] 47行目: 未記入の印「<連絡先>」が残っています",
+        "[NG] 53行目: スケジュールの表の1行目は開始日「2026-08-14」が終了日「2026-08-03」より後です",
+        "[NG] 59行目: 入退場基準「CR-001」の基準「環境が十分に整っていること」に数値と単位または件数がありません。完了率、件数、未解決障害数などで書く",
+        "[NG] 60行目: 基準ID「CR-001」が重複しています (最初は59行目)",
+        "[NG] 60行目: 入退場基準「CR-001」の基準「品質上問題ないこと」に数値と単位または件数がありません。完了率、件数、未解決障害数などで書く",
+        "[NG] 62行目: 章「障害管理」に「障害票の置き場:」の行がありません",
+        "[NG] 62行目: 章「障害管理」に「重大度の判定者:」の行がありません",
+        "[NG] 66行目: 障害管理の重大度「1」の「初動連絡」「速やかに連絡」に時間または営業日の数値がありません",
+        "[NG] 66行目: 障害管理の重大度「1」の「対応期限」「早めに直す」に時間または営業日の数値がありません",
+        "NG: 18件",
+    ]
     readme = (PLUGIN / "README.md").read_text(encoding="utf-8")
-    match = re.search(re.escape(f"python3 {script} \\\n  {target}\n") + r"((?:# .*\n)+)```", readme)
-    assert match, "README に system-test-bad.md の実行例と出力がない"
-    assert match.group(1) == "".join(f"# {line}\n" for line in result.stdout.splitlines())
+    assert f"python3 {script} \\\n  {sample}\n" in readme
+    assert f"python3 {script} \\\n  {target}\n" in readme
 
 
 def test_missing_file_returns_2(tmp_path):

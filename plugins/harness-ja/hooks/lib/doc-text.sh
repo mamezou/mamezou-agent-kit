@@ -102,24 +102,118 @@ harness_strip_quoted() {
 }
 
 # 出力: 「<行番号>行: <当たった語> → <使う語> [表の行: <語>]」を 8 件まで
+# 既定辞書 (colloquial-terms.tsv) は単一の perl プロセス (/a で grep -P と同じ ASCII 境界・文字クラス) で高速に照合し、
+# プロジェクト追加の HARNESS_EXTRA_TERMS があるときだけ追加分を grep -noP (PCRE 固有構文互換) で照合して行番号安定ソートで統合する。
+# pipefail の下で上流が SIGPIPE (141) にならないよう、上限件数に達した後も標準入力を最後まで読み切る。
 harness_colloquial_hits() {
   local -x LC_ALL=C.UTF-8
-  local text term re sub except t
-  text=$(harness_strip_quoted)
-  { [[ -f "$HARNESS_TERMS_FILE" ]] && cat "$HARNESS_TERMS_FILE"; printf '%s\n' "${HARNESS_EXTRA_TERMS:-}"; } \
-    | while IFS=$'\t' read -r term re sub except; do
-        case "$term" in ''|'#'*) continue ;; esac
-        [[ -n "$re" && "$re" != "-" ]] || continue
-        if [[ -n "${HARNESS_EXCLUDE_TERMS:-}" ]] && grep -qxF -- "$term" <<< "$HARNESS_EXCLUDE_TERMS"; then continue; fi
-        t="$text"
-        # 除く言い回しは、「□」に置き換えてから照合する (行番号は変わらない)
-        if [[ -n "$except" ]]; then
-          t=$(printf '%s\n' "$t" | HARNESS_EXCEPT="$except" perl -CSD -Mutf8 -pe \
-            'BEGIN { $e = $ENV{HARNESS_EXCEPT}; utf8::decode($e); $re = qr/$e/ } s/$re/□/g' 2>/dev/null || printf '%s\n' "$t")
-        fi
-        printf '%s\n' "$t" | grep -noP -- "$re" 2>/dev/null \
-          | awk -v s="$sub" -v k="$term" '{n=$0; sub(/:.*/,"",n); w=$0; sub(/^[0-9]+:/,"",w); print n "行: " w " → " s " [表の行: " k "]"}' || true
-      done | sort -t: -k1,1n -s | awk -v max="${HARNESS_HITS_MAX:-8}" '!seen[$0]++ && ++n <= max'
+  local max="${HARNESS_HITS_MAX:-8}"
+  if [[ -z "${HARNESS_EXTRA_TERMS:-}" ]]; then
+    { if [[ "${_HARNESS_STRIPPED:-0}" == "1" ]]; then cat; else harness_strip_quoted; fi; } \
+      | HARNESS_TERMS_FILE="$HARNESS_TERMS_FILE" \
+        HARNESS_EXCLUDE_TERMS="${HARNESS_EXCLUDE_TERMS:-}" \
+        HARNESS_HITS_MAX="$max" \
+        perl -CSD -Mutf8 -e '
+        use strict;
+        use warnings;
+        my $raw_max = $ENV{HARNESS_HITS_MAX};
+        my $max = (defined $raw_max && $raw_max ne "") ? ($raw_max + 0) : 8;
+        if ($max <= 0) { 1 while <STDIN>; exit 0; }
+
+        my $excl_env = $ENV{HARNESS_EXCLUDE_TERMS} // "";
+        utf8::decode($excl_env);
+        my %excl;
+        for my $e (split /\n/, $excl_env) {
+          $e =~ s/\r$//;
+          $excl{$e} = 1 if $e ne "";
+        }
+
+        my @rules;
+        if (defined $ENV{HARNESS_TERMS_FILE} && -f $ENV{HARNESS_TERMS_FILE}) {
+          open my $fh, "<:encoding(UTF-8)", $ENV{HARNESS_TERMS_FILE} or die $!;
+          while (my $l = <$fh>) {
+            chomp $l;
+            $l =~ s/\r$//;
+            next if $l eq "" || $l =~ /^#/;
+            my ($term, $re_str, $sub, $exc_str) = split /\t/, $l, 4;
+            next unless defined $term && $term ne "" && $term !~ /^#/;
+            next unless defined $re_str && $re_str ne "" && $re_str ne "-";
+            next if $excl{$term};
+            $sub //= "";
+            $exc_str //= "";
+            my $re = eval { qr/$re_str/a };
+            next unless defined $re;
+            my $exc = ($exc_str ne "") ? eval { qr/$exc_str/ } : undef;
+            push @rules, [$term, $re, $sub, $exc];
+          }
+          close $fh;
+        }
+        if (!@rules) { 1 while <STDIN>; exit 0; }
+
+        my %seen;
+        my $count = 0;
+        my $ln = 0;
+        LINE: while (my $line = <STDIN>) {
+          $ln++;
+          $line =~ s/\r?\n$//;
+          next if $line eq "";
+          for my $r (@rules) {
+            my ($term, $re, $sub, $exc) = @$r;
+            my $t = $line;
+            if (defined $exc) {
+              $t =~ s/$exc/□/g;
+            }
+            while ($t =~ /$re/g) {
+              my $w = $&;
+              next if $w eq "";
+              my $out = "${ln}行: ${w} → ${sub} [表の行: ${term}]";
+              if (!$seen{$out}++) {
+                print "$out\n";
+                if (++$count >= $max) {
+                  1 while <STDIN>;
+                  last LINE;
+                }
+              }
+            }
+          }
+        }
+      '
+    return 0
+  fi
+
+  local text row rest term re sub except t
+  text=$(harness_strip_quoted | sed 's/\r$//')
+  {
+    printf '%s\n' "$text" | _HARNESS_STRIPPED=1 HARNESS_TERMS_FILE="$HARNESS_TERMS_FILE" \
+      HARNESS_EXCLUDE_TERMS="${HARNESS_EXCLUDE_TERMS:-}" \
+      HARNESS_HITS_MAX=1000000000 \
+      HARNESS_EXTRA_TERMS="" \
+      harness_colloquial_hits
+    while IFS= read -r row; do
+      row="${row%$'\r'}"
+      [[ -n "$row" && "$row" != '#'* ]] || continue
+      term="${row%%$'\t'*}"
+      if [[ "$row" == *$'\t'* ]]; then rest="${row#*$'\t'}"; else rest=""; fi
+      re="${rest%%$'\t'*}"
+      if [[ "$rest" == *$'\t'* ]]; then rest="${rest#*$'\t'}"; else rest=""; fi
+      if [[ "$rest" == *$'\t'* ]]; then
+        sub="${rest%%$'\t'*}"
+        except="${rest#*$'\t'}"
+      else
+        sub="$rest"
+        except=""
+      fi
+      [[ -n "$term" && -n "$re" && "$re" != "-" ]] || continue
+      if [[ -n "${HARNESS_EXCLUDE_TERMS:-}" ]] && grep -qxF -- "$term" <<< "$HARNESS_EXCLUDE_TERMS"; then continue; fi
+      t="$text"
+      if [[ -n "$except" ]]; then
+        t=$(printf '%s\n' "$t" | HARNESS_EXCEPT="$except" perl -CSD -Mutf8 -pe \
+          'BEGIN { $e = $ENV{HARNESS_EXCEPT}; utf8::decode($e); $re = qr/$e/ } s/$re/□/g' 2>/dev/null || printf '%s\n' "$t")
+      fi
+      printf '%s\n' "$t" | grep -noP -- "$re" 2>/dev/null \
+        | awk -v s="$sub" -v k="$term" '{n=$0; sub(/:.*/,"",n); w=$0; sub(/^[0-9]+:/,"",w); print n "行: " w " → " s " [表の行: " k "]"}' || true
+    done <<< "${HARNESS_EXTRA_TERMS}"
+  } | sort -t: -k1,1n -s | awk -v max="$max" '!seen[$0]++ && ++n <= max'
 }
 
 # 本文の日付を探す。次の場所の日付は見ない:

@@ -20,6 +20,9 @@
 """
 
 from pathlib import Path
+import contextlib
+import importlib.util
+import io
 import json
 import os
 import shutil
@@ -52,17 +55,37 @@ def no_network(monkeypatch):
     monkeypatch.setattr(socket, "getaddrinfo", refuse)
 
 
+def load_sdd_module():
+    spec = importlib.util.spec_from_file_location("sdd_check", CHECK)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+SDD_MODULE = load_sdd_module()
+
+
 def run_sdd(args, cwd=None, script=CHECK):
-    result = subprocess.run(
-        [sys.executable, str(script), *[str(a) for a in args]],
-        capture_output=True, text=True, encoding="utf-8", timeout=60, cwd=cwd,
-        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
-    )
-    lines = result.stdout.splitlines()
+    if cwd is not None or Path(script) != CHECK:
+        result = subprocess.run(
+            [sys.executable, str(script), *[str(a) for a in args]],
+            capture_output=True, text=True, encoding="utf-8", timeout=60, cwd=cwd,
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+        )
+        code, out_text, err_text = result.returncode, result.stdout, result.stderr
+    else:
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            try:
+                code = SDD_MODULE.main([str(a) for a in args])
+            except SystemExit as exc:
+                code = exc.code if isinstance(exc.code, int) else 1
+        out_text, err_text = stdout.getvalue(), stderr.getvalue()
+    lines = out_text.splitlines()
     ngs = [ln for ln in lines if ln.startswith("[NG] ")]
     warns = [ln for ln in lines if ln.startswith("[要確認] ")]
     unres = [ln for ln in lines if ln.startswith("[未確認] ")]
-    return result.returncode, ngs, warns, unres, result.stdout + result.stderr
+    return code, ngs, warns, unres, out_text + err_text
 
 
 def copy_sample(src, dst):

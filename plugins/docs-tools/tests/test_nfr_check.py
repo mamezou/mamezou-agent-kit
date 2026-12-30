@@ -399,11 +399,27 @@ def test_plugin_documents_include_skill():
         assert "nfr-writer" in path.read_text(encoding="utf-8"), path
 
 
-def test_readme_bad_example_output_is_exact():
-    """README の不良例の出力は、実際の出力の全文と同じ。"""
+def test_bad_example_output_and_readme_commands():
+    """不良例の標準出力全文と、README に実行コマンド例が掲載されていることを確かめる。"""
     bad = BAD.relative_to(ROOT).as_posix()
+    sample = SAMPLE.relative_to(ROOT).as_posix()
+    script = CHECK.relative_to(ROOT).as_posix()
     code, _, output = run(bad, cwd=ROOT)
     assert code == 1, output
+    assert output.splitlines() == [
+        f"検査: {bad}",
+        "[NG] 必須の分類「移行性」がありません",
+        "[NG] 15行目: 要件ID「NFR-AVL-001」が重複しています (最初は14行目)",
+        "[NG] 15行目: 要件「NFR-AVL-001」の「目標値」が未記入です",
+        "[NG] 21行目: 要件「NFR-PRF-001」の「目標値」に数値を伴わない曖昧な表現「高速に」があります",
+        "[NG] 22行目: 要件「NFR-PRF-002」の「検証方法」が未記入です",
+        "[NG] 24行目: 数値を伴わない曖昧な表現「十分に」があります",
+        "[NG] 30行目: 未記入の印「TODO」が残っています",
+        "[NG] 36行目: 要件「NFR-SEC-001」の「目標値」に確認番号がありません。「未確認 (Q-001)」の形で書き、未確認事項の表に載せる",
+        "[NG] 42行目: 要件「NFR-ENV-001」の優先度「最優先」が「必須」、「推奨」、「任意」のどれでもありません",
+        "要件: 6件、未確認の欄: 0件",
+        "NG: 9件",
+    ]
     readme = PLUGIN_README.read_text(encoding="utf-8")
-    documented = "".join(f"# {line}\n" for line in output.splitlines())
-    assert f"  {bad}\n{documented}```" in readme
+    assert f"python3 {script} \\\n  {sample}\n" in readme
+    assert f"python3 {script} \\\n  {bad}\n" in readme
