@@ -1,6 +1,6 @@
 ---
 name: ui-design
-description: "Webアプリ・管理画面・業務画面・設定画面・フォーム・一覧テーブル・LPなどの画面UIを新しく作る・直す・レビューするとき、デザイントークン（DESIGN.md）を定義・抽出するとき、または「AIっぽいUIを直して」「すっきりさせて」「引き算して」「deslop」「UIレビュー」「DESIGN.mdを作って」と頼まれたときに使う。画面モード（Operate / Persuade / Read）と用途別骨格プリセットで間隔・タイポグラフィ・配色の土台を固め、徹底的な引き算で余計な色線・発光・グラデーション・絵文字アイコン・過剰バッジ・重複説明・根拠のない数字を削る。計画書や手順書を1枚の合意用スタンドアロンHTML図解資料にするときは docs-tools の plan-visual-page、PowerPointスライドには pptx-design、構成図には architecture-diagram を使う。"
+description: "画面UIの作成・修正・レビューとデザイントークン（DESIGN.md）の定義・抽出に使う。「AIっぽいUIを直して」「引き算して」「deslop」で発動する。用途別骨格で土台を固め、余計な装飾や重複説明を削る。図解は plan-visual-page、スライドは pptx-design、構成図は architecture-diagram を使う。"
 ---
 
 # 骨格固定と引き算の画面 UI 設計・レビュー

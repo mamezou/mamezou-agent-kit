@@ -1,6 +1,6 @@
 ---
 name: agent-env-audit
-description: "全 AI コーディングエージェント (Claude Code / Google Antigravity / Gemini CLI / OpenAI Codex / OpenCode / Cursor / Orca / T3 Code / GitHub Copilot 等) の設定・履歴保持期間 (最低6ヶ月) と過去実行履歴のボトルネック・遅延・頻出失敗を横断棚卸しするときに使う。「エージェント環境の棚卸し」「履歴保持期間を6ヶ月確認して」「過去ログからボトルネックを監査して」「遅いツール呼び出しを調べて」「失敗パターンをEvalやルールに整理して」「/agent-audit:agent-env-audit」で発動する。読み取り専用の収集スクリプトで設定と履歴を安全に可視化し、変更案と優先アクションを統一フォーマットで報告する。"
+description: "全 AI コーディングエージェントの設定・履歴保持期間 (最低6ヶ月) と実行履歴の遅延・失敗を横断棚卸しするときに使う。「エージェント環境の棚卸し」「履歴保持期間を6ヶ月確認して」「過去ログからボトルネックを監査して」「/agent-audit:agent-env-audit」で発動する。読み取り専用で可視化し、変更案と優先アクションを報告する。"
 ---
 
 # 全 AI エージェント環境・履歴の棚卸し監査 (`agent-env-audit`)

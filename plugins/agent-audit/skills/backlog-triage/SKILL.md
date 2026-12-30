@@ -1,6 +1,6 @@
 ---
 name: backlog-triage
-description: "リポジトリに溜まった Open PR や Open Issue を全件棚卸しし、クローズ候補と優先対応項目を承認前プランとして整理するときに使う。「放置PRとIssueを棚卸しして」「Open PRを整理したい」「Backlogのトリアージをして」「/agent-audit:backlog-triage」で発動する。直近7日以内にメンテナが触った項目は無条件除外し、書き込みやクローズは一切行わず承認用レポートで停止する。"
+description: "リポジトリの Open PR/Issue を全件棚卸しし、クローズ候補と優先対応項目を承認前プランに整理する。「放置PRとIssueを棚卸しして」「Backlogのトリアージをして」「/agent-audit:backlog-triage」で発動する。直近7日以内にメンテナが触った項目は除外し、書き込みやクローズは行わず承認用レポートで停止する。"
 ---
 
 # 放置 PR・Open Issue 全件棚卸し (`backlog-triage`)

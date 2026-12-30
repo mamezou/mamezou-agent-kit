@@ -1,6 +1,6 @@
 ---
 name: gemini-review
-description: 成果物のクロスレビューを Antigravity CLI (agy、Google の Gemini) に依頼する。codex-review と並ぶ別の会社のモデルの目として、構成図・試算・資料・文面・共通基盤変更の検証に使う。依頼者が「Gemini に見せて」「クロスレビューして」と頼んだとき、またはプロジェクト・リポジトリの規約で事前レビューが定められているときに使う。
+description: 成果物のクロスレビューを Antigravity CLI (agy、Google の Gemini) に依頼する。codex-review と並ぶ他社モデルとして、構成図・試算・資料・文面・共通基盤変更の検証に使う。「Gemini に見せて」「クロスレビューして」と頼まれたとき、またはプロジェクト・リポジトリの規約で事前レビューが定められているときに使う。
 argument-hint: <対象ファイルパス> <レビュー観点>
 allowed-tools: Bash(agy -p:*) Bash(agy --version) Bash(agy models) Bash(mktemp:*) Bash(wc:*) Bash(cat:*) Bash(sha256sum:*) Bash(python3 -c:*)
 ---
