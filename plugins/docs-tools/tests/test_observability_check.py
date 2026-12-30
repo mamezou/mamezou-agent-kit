@@ -117,17 +117,44 @@ def run_from_root(path):
     return result.returncode, result.stdout + result.stderr
 
 
-def test_readme_output_examples_match_actual_output():
-    """README の検査出力は、実際のサンプルと不良例の出力と一致する。"""
-    readme_lines = PLUGIN_README.read_text(encoding="utf-8").splitlines()
-    for path, expected_code in ((SAMPLE, 0), (BAD, 1)):
-        code, output = run_from_root(path)
-        assert code == expected_code, output
-        commented = [f"# {line}" for line in output.strip().splitlines()]
-        assert any(
-            readme_lines[offset:offset + len(commented)] == commented
-            for offset in range(len(readme_lines) - len(commented) + 1)
-        ), output
+def test_sample_and_bad_example_output_and_readme_commands():
+    """サンプル・不良例の標準出力全文と、README に実行コマンド例が掲載されていることを確かめる。"""
+    script = CHECK.relative_to(ROOT).as_posix()
+    sample_rel = SAMPLE.relative_to(ROOT).as_posix()
+    bad_rel = BAD.relative_to(ROOT).as_posix()
+    code_ok, out_ok = run_from_root(SAMPLE)
+    assert (code_ok, out_ok.splitlines()) == (0, [f"検査: {sample_rel}", "NG: 0件"])
+    code_bad, out_bad = run_from_root(BAD)
+    assert code_bad == 1, out_bad
+    assert out_bad.splitlines() == [
+        f"検査: {bad_rel}",
+        "[NG] 必須の章「SLOとエラーバジェット」がありません",
+        "[NG] 監視シグナルに種別「ログ」、「トレース」がありません。メトリクス、ログ、トレースをそれぞれ1行以上書く",
+        "[NG] 3行目: 設計の前提の表に「サービス責任者」がありません",
+        "[NG] 8行目: 最終更新日「2026年12月14日」が 2026-12-14 の形式 (YYYY-MM-DD) の実在する日付ではありません",
+        "[NG] 12行目: テンプレートの書き方の説明 (行頭が「>」の引用) が残っています。消す。人の発言などを引用するときは、コードブロックに入れる",
+        "[NG] 14行目: 対象サービスの表に「利用者への影響」がありません",
+        "[NG] 24行目: 監視シグナル「SIG-001」の保持期間「400」に数値と単位 (例: 400 日、3 か月) がありません",
+        "[NG] 25行目: 監視シグナル「SIG-002」の種別「metric」が「メトリクス」、「ログ」、「トレース」、「合成監視」のどれでもありません",
+        "[NG] 31行目: 重大度「緊急」の「通知先」が未設定です (「未設定」)。重大度と通知先の表に実際に届く役割、チーム、チャット、呼び出しの名前を書く",
+        "[NG] 38行目: アラート「AL-001」の条件に単位付きの数値 (例: 5%、800 ミリ秒、10 件) がありません",
+        "[NG] 38行目: アラート「AL-001」の条件に評価期間 (例: 5 分間) または連続回数 (例: 連続 3 回) がありません",
+        "[NG] 38行目: アラート「AL-001」の「通知先」が未設定です (「-」)。アラート設計の表に実際に届く役割、チーム、チャット、呼び出しの名前を書く",
+        "[NG] 38行目: アラート「AL-001」の対応時間「すぐ」に数値と単位 (例: 5 分以内、1 営業日以内) がありません",
+        "[NG] 39行目: アラート「AL-002」が監視シグナルの表に存在しない ID「SIG-999」を参照しています",
+        "[NG] 39行目: アラート「AL-002」の重大度「最優先」が重大度と通知先の表にありません",
+        "[NG] 45行目: ダッシュボード「`booking-oncall`」の更新間隔「5」に数値と単位 (例: 1 分、1 時間) がありません",
+        "[NG] 45行目: ダッシュボード「`booking-oncall`」が存在しない ID「AL-003」を参照しています",
+        "[NG] 47行目: 章「運用と見直し」に「変更時の確認:」の行がありません",
+        "[NG] 49行目: 「設計の責任者」の中身がありません。同じ行か、次の箇条書きに書く",
+        "[NG] 51行目: 「見直し頻度」に数値と単位 (例: 3 か月ごと) がありません",
+        "[NG] 51行目: 未記入の印「TODO」が残っています",
+        "[NG] 53行目: 未記入の印「<試験の方法>」が残っています",
+        "NG: 22件",
+    ]
+    readme = PLUGIN_README.read_text(encoding="utf-8")
+    assert f"python3 {script} \\\n  {sample_rel}\n" in readme
+    assert f"python3 {script} \\\n  {bad_rel}\n" in readme
 
 
 def test_template_has_structure_and_detects_unfilled_content():

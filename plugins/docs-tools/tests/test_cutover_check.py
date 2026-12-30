@@ -487,28 +487,32 @@ def test_sample_is_fictional():
         assert host == "example.com" or host.endswith(".example.com"), host
 
 
-def test_readme_bad_example_output_is_exact():
-    """README の不良例の出力は、行番号と件数を含めて実際の出力の全文と同じ。"""
+def test_bad_example_output_and_readme_commands():
+    """不良例の標準出力全文 (行番号と件数を含む) と、README に実行コマンド例が掲載されていることを確かめる。"""
+    script = "plugins/docs-tools/skills/cutover-plan/scripts/cutover-check.py"
+    sample = "plugins/docs-tools/skills/cutover-plan/samples/cutover-plan-sample.md"
+    target = "plugins/docs-tools/tests/fixtures/cutover-bad.md"
     result = subprocess.run(
-        [
-            sys.executable,
-            "plugins/docs-tools/skills/cutover-plan/scripts/cutover-check.py",
-            "plugins/docs-tools/tests/fixtures/cutover-bad.md",
-        ],
+        [sys.executable, script, target],
         cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=60,
         env={**os.environ, "PYTHONIOENCODING": "utf-8"},
     )
     assert result.returncode == 1, result.stdout + result.stderr
     assert not result.stderr, result.stderr
-    command = (
-        "python3 plugins/docs-tools/skills/cutover-plan/scripts/cutover-check.py " + "\\" + "\n"
-        "  plugins/docs-tools/tests/fixtures/cutover-bad.md\n"
-    )
+    assert result.stdout.splitlines() == [
+        f"検査: {target}",
+        "[NG] 必須の章「連絡体制」がありません",
+        "[NG] 14行目: 未記入の印「TODO」が残っています",
+        "[NG] 48行目: 章「切り戻し手順」に「手順」、「作業」、「担当」、「完了の確認」の列を持つ表がありません",
+        "[NG] 48行目: 章「切り戻し手順」に「切り戻しを判断する条件:」の行がありません",
+        "[NG] 48行目: 章「切り戻し手順」に「切り戻しの判断者:」の行がありません",
+        "[NG] 48行目: 章「切り戻し手順」に「切り戻しの判断期限:」の行がありません",
+        "[NG] 56行目: 未記入の印「<合格の基準>」が残っています",
+        "NG: 7件",
+    ]
     readme = (PLUGIN / "README.md").read_text(encoding="utf-8")
-    match = re.search(re.escape(command) + r"((?:# .*\n)+)```", readme)
-    assert match, "README に cutover-bad.md の実行例と出力がない"
-    documented = "".join(f"# {line}\n" for line in result.stdout.splitlines())
-    assert match.group(1) == documented
+    assert f"python3 {script} \\\n  {sample}\n" in readme
+    assert f"python3 {script} \\\n  {target}\n" in readme
 
 
 def test_skill_is_listed_in_readme_and_manifests():

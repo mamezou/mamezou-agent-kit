@@ -107,13 +107,26 @@ def test_bad_example_reports_each_problem_with_location():
     ], output
 
 
-def test_readme_bad_example_output_is_exact():
-    """README の不良例の出力が、実際の出力の全文と同じ。"""
-    result = execute("plugins/docs-tools/tests/fixtures/threat-model-bad.md")
+def test_bad_example_output_and_readme_commands():
+    """不良例の標準出力全文と、README に実行コマンド例が掲載されていることを確かめる。"""
+    script = "plugins/docs-tools/skills/threat-model-writer/scripts/threat-model-check.py"
+    sample = "plugins/docs-tools/skills/threat-model-writer/samples/llm-agent-sample.md"
+    target = "plugins/docs-tools/tests/fixtures/threat-model-bad.md"
+    result = execute(target)
     assert result.returncode == 1, result.stdout + result.stderr
+    assert result.stdout.splitlines() == [
+        f"検査: {target}",
+        "[NG] 必須の章「保護資産」がありません",
+        "[NG] 39行目: 脅威 ID「T-02」が重複しています (最初は 38行目)",
+        "[NG] 40行目: 脅威「T-03」に対策も受容判断もありません",
+        "[NG] 52行目: 脅威「T-01」のリスク「低」が、影響度 2 × 発生可能性 3 の判定「高」と違います",
+        "[NG] 60行目: 未記入の印「TODO」が残っています",
+        "[NG] 61行目: 章「対策と担当・期限」が、脅威一覧に存在しない ID「T-09」を参照しています",
+        "NG: 6件",
+    ]
     readme = (TESTS.parent / "README.md").read_text(encoding="utf-8")
-    documented = "".join(f"# {line}\n" for line in result.stdout.splitlines())
-    assert f"  plugins/docs-tools/tests/fixtures/threat-model-bad.md\n{documented}```" in readme
+    assert f"python3 {script} \\\n  {sample}\n" in readme
+    assert f"python3 {script} \\\n  {target}\n" in readme
 
 
 def test_template_has_all_sections_and_is_reported_as_unfilled():

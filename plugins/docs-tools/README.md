@@ -217,24 +217,8 @@ python3 plugins/docs-tools/skills/doc-structure/scripts/outline-check.py article
 ```sh
 python3 plugins/docs-tools/skills/nfr-writer/scripts/nfr-check.py \
   plugins/docs-tools/skills/nfr-writer/samples/nfr-sample.md
-# 検査: plugins/docs-tools/skills/nfr-writer/samples/nfr-sample.md
-# 要件: 26件、未確認の欄: 0件
-# NG: 0件
-
 python3 plugins/docs-tools/skills/nfr-writer/scripts/nfr-check.py \
   plugins/docs-tools/tests/fixtures/nfr-bad.md
-# 検査: plugins/docs-tools/tests/fixtures/nfr-bad.md
-# [NG] 必須の分類「移行性」がありません
-# [NG] 15行目: 要件ID「NFR-AVL-001」が重複しています (最初は14行目)
-# [NG] 15行目: 要件「NFR-AVL-001」の「目標値」が未記入です
-# [NG] 21行目: 要件「NFR-PRF-001」の「目標値」に数値を伴わない曖昧な表現「高速に」があります
-# [NG] 22行目: 要件「NFR-PRF-002」の「検証方法」が未記入です
-# [NG] 24行目: 数値を伴わない曖昧な表現「十分に」があります
-# [NG] 30行目: 未記入の印「TODO」が残っています
-# [NG] 36行目: 要件「NFR-SEC-001」の「目標値」に確認番号がありません。「未確認 (Q-001)」の形で書き、未確認事項の表に載せる
-# [NG] 42行目: 要件「NFR-ENV-001」の優先度「最優先」が「必須」、「推奨」、「任意」のどれでもありません
-# 要件: 6件、未確認の欄: 0件
-# NG: 9件
 ```
 
 ## カットオーバー計画書の作成と検査 (cutover-plan)
@@ -244,20 +228,8 @@ python3 plugins/docs-tools/skills/nfr-writer/scripts/nfr-check.py \
 ```sh
 python3 plugins/docs-tools/skills/cutover-plan/scripts/cutover-check.py \
   plugins/docs-tools/skills/cutover-plan/samples/cutover-plan-sample.md
-# 検査: plugins/docs-tools/skills/cutover-plan/samples/cutover-plan-sample.md
-# NG: 0件
-
 python3 plugins/docs-tools/skills/cutover-plan/scripts/cutover-check.py \
   plugins/docs-tools/tests/fixtures/cutover-bad.md
-# 検査: plugins/docs-tools/tests/fixtures/cutover-bad.md
-# [NG] 必須の章「連絡体制」がありません
-# [NG] 14行目: 未記入の印「TODO」が残っています
-# [NG] 48行目: 章「切り戻し手順」に「手順」、「作業」、「担当」、「完了の確認」の列を持つ表がありません
-# [NG] 48行目: 章「切り戻し手順」に「切り戻しを判断する条件:」の行がありません
-# [NG] 48行目: 章「切り戻し手順」に「切り戻しの判断者:」の行がありません
-# [NG] 48行目: 章「切り戻し手順」に「切り戻しの判断期限:」の行がありません
-# [NG] 56行目: 未記入の印「<合格の基準>」が残っています
-# NG: 7件
 ```
 
 ## 監視・SLO設計書の作成と検査 (observability-design)
@@ -267,35 +239,8 @@ python3 plugins/docs-tools/skills/cutover-plan/scripts/cutover-check.py \
 ```sh
 python3 plugins/docs-tools/skills/observability-design/scripts/observability-check.py \
   plugins/docs-tools/skills/observability-design/samples/web-service-sample.md
-# 検査: plugins/docs-tools/skills/observability-design/samples/web-service-sample.md
-# NG: 0件
-
 python3 plugins/docs-tools/skills/observability-design/scripts/observability-check.py \
   plugins/docs-tools/tests/fixtures/observability-bad.md
-# 検査: plugins/docs-tools/tests/fixtures/observability-bad.md
-# [NG] 必須の章「SLOとエラーバジェット」がありません
-# [NG] 監視シグナルに種別「ログ」、「トレース」がありません。メトリクス、ログ、トレースをそれぞれ1行以上書く
-# [NG] 3行目: 設計の前提の表に「サービス責任者」がありません
-# [NG] 8行目: 最終更新日「2026年12月14日」が 2026-12-14 の形式 (YYYY-MM-DD) の実在する日付ではありません
-# [NG] 12行目: テンプレートの書き方の説明 (行頭が「>」の引用) が残っています。消す。人の発言などを引用するときは、コードブロックに入れる
-# [NG] 14行目: 対象サービスの表に「利用者への影響」がありません
-# [NG] 24行目: 監視シグナル「SIG-001」の保持期間「400」に数値と単位 (例: 400 日、3 か月) がありません
-# [NG] 25行目: 監視シグナル「SIG-002」の種別「metric」が「メトリクス」、「ログ」、「トレース」、「合成監視」のどれでもありません
-# [NG] 31行目: 重大度「緊急」の「通知先」が未設定です (「未設定」)。重大度と通知先の表に実際に届く役割、チーム、チャット、呼び出しの名前を書く
-# [NG] 38行目: アラート「AL-001」の条件に単位付きの数値 (例: 5%、800 ミリ秒、10 件) がありません
-# [NG] 38行目: アラート「AL-001」の条件に評価期間 (例: 5 分間) または連続回数 (例: 連続 3 回) がありません
-# [NG] 38行目: アラート「AL-001」の「通知先」が未設定です (「-」)。アラート設計の表に実際に届く役割、チーム、チャット、呼び出しの名前を書く
-# [NG] 38行目: アラート「AL-001」の対応時間「すぐ」に数値と単位 (例: 5 分以内、1 営業日以内) がありません
-# [NG] 39行目: アラート「AL-002」が監視シグナルの表に存在しない ID「SIG-999」を参照しています
-# [NG] 39行目: アラート「AL-002」の重大度「最優先」が重大度と通知先の表にありません
-# [NG] 45行目: ダッシュボード「`booking-oncall`」の更新間隔「5」に数値と単位 (例: 1 分、1 時間) がありません
-# [NG] 45行目: ダッシュボード「`booking-oncall`」が存在しない ID「AL-003」を参照しています
-# [NG] 47行目: 章「運用と見直し」に「変更時の確認:」の行がありません
-# [NG] 49行目: 「設計の責任者」の中身がありません。同じ行か、次の箇条書きに書く
-# [NG] 51行目: 「見直し頻度」に数値と単位 (例: 3 か月ごと) がありません
-# [NG] 51行目: 未記入の印「TODO」が残っています
-# [NG] 53行目: 未記入の印「<試験の方法>」が残っています
-# NG: 22件
 ```
 
 ## 性能・負荷試験計画書の作成と検査 (performance-test-plan)
@@ -305,41 +250,8 @@ python3 plugins/docs-tools/skills/observability-design/scripts/observability-che
 ```sh
 python3 plugins/docs-tools/skills/performance-test-plan/scripts/performance-test-check.py \
   plugins/docs-tools/skills/performance-test-plan/samples/ec-site-sample.md
-# 検査: plugins/docs-tools/skills/performance-test-plan/samples/ec-site-sample.md
-# NG: 0件
-
 python3 plugins/docs-tools/skills/performance-test-plan/scripts/performance-test-check.py \
   plugins/docs-tools/tests/fixtures/performance-test-bad.md
-# 検査: plugins/docs-tools/tests/fixtures/performance-test-bad.md
-# [NG] 必須の章「実施環境」がありません
-# [NG] 3行目: 試験の前提の表に「試験責任者」がありません
-# [NG] 8行目: 実施予定日「2026年8月20日」が 2026-07-10 の形式 (YYYY-MM-DD) の実在する日付ではありません
-# [NG] 11行目: 目的と対象範囲の表に区分「対象外」の行がありません
-# [NG] 23行目: 負荷モデルの表に「想定同時利用者数」がありません
-# [NG] 23行目: 負荷モデルの表に「想定データ量」がありません
-# [NG] 23行目: 負荷モデル「負荷モデルの種類」の値「高負荷」が「閉鎖型」、「開放型」、「混合」のどれでもありません
-# [NG] 24行目: 負荷モデル「1人あたりの操作間隔」の値「少し空ける」に数値と時間の単位 (例: 平均 12 秒) がありません
-# [NG] 32行目: シナリオ比率の合計が 80% です。100% になるように各シナリオの比率を見直す
-# [NG] 33行目: 試験シナリオの表の2行目で「測定対象」が空です
-# [NG] 39行目: 合格基準「PC-001」の応答時間「速い」に数値と時間の単位 (例: 95 パーセンタイルで 2 秒以内) がありません
-# [NG] 39行目: 合格基準「PC-001」の応答時間「速い」に集計方法 (例: 平均、95 パーセンタイル) がありません
-# [NG] 39行目: 合格基準「PC-001」の応答時間「速い」に合格の向き (以上、以下、以内、未満など) がありません
-# [NG] 39行目: 合格基準「PC-001」のスループット「十分な件数」に数値と単位 (例: 50 リクエスト/秒以上) がありません
-# [NG] 39行目: 合格基準「PC-001」のスループット「十分な件数」に合格の向き (以上、以下、以内、未満など) がありません
-# [NG] 39行目: 合格基準「PC-001」のエラー率「低い」に百分率の数値 (例: 0.1% 未満) がありません
-# [NG] 39行目: 合格基準「PC-001」のエラー率「低い」に合格の向き (以上、以下、以内、未満など) がありません
-# [NG] 39行目: 合格基準「PC-001」の測定区間「ピーク時」に数値と時間の単位 (例: 中央 50 分) がありません
-# [NG] 45行目: ボトルネック観測方法に層「データベース」の行がありません
-# [NG] 45行目: ボトルネック観測方法に層「インフラ」の行がありません
-# [NG] 45行目: 観測「OB-001」の収集間隔「随時」に数値と時間の単位 (例: 10 秒) がありません
-# [NG] 45行目: 観測「OB-001」のボトルネック判定の見方に数値と単位 (例: CPU 85% 以上が 3 分続く) がありません
-# [NG] 47行目: 章「実施手順と終了条件」に「正常終了:」の行がありません
-# [NG] 47行目: 章「実施手順と終了条件」に「再実施:」の行がありません
-# [NG] 47行目: 章「実施手順と終了条件」に「合格判定:」の行がありません
-# [NG] 53行目: 「中断」に止める条件の数値と単位 (例: エラー率が 5% を超える状態が 5 分続いた場合) がありません
-# [NG] 59行目: リスクと未確認事項「Q-001」の状態「未確認」が「未対応」、「対応中」、「確認中」、「解決済み」、「受容」、「なし」のどれでもありません
-# [NG] 59行目: リスクと未確認事項「Q-001」の期限「2026-08-32」が 2026-07-17 の形式 (YYYY-MM-DD) の実在する日付ではありません
-# NG: 28件
 ```
 
 ## REST API 設計書の作成と検査 (api-design-writer)
@@ -349,34 +261,8 @@ python3 plugins/docs-tools/skills/performance-test-plan/scripts/performance-test
 ```sh
 python3 plugins/docs-tools/skills/api-design-writer/scripts/api-design-check.py \
   plugins/docs-tools/skills/api-design-writer/samples/equipment-booking-sample.md
-# 検査: plugins/docs-tools/skills/api-design-writer/samples/equipment-booking-sample.md
-# NG: 0件
-
 python3 plugins/docs-tools/skills/api-design-writer/scripts/api-design-check.py \
   plugins/docs-tools/tests/fixtures/api-design-bad.md
-# 検査: plugins/docs-tools/tests/fixtures/api-design-bad.md
-# [NG] 必須の章「未確認事項」がありません
-# [NG] 7行目: 設計の前提の表の「設計責任者」が未設定です (「未定」)
-# [NG] 9行目: 最終更新日「2026年12月25日」が 2026-12-25 の形式 (YYYY-MM-DD) の実在する日付ではありません
-# [NG] 22行目: エンドポイント一覧「API-002」の「認可」が空です
-# [NG] 28行目: エンドポイント一覧「API-003」の「認可」が未設定です (「未定(後日決定)」)
-# [NG] 28行目: エンドポイント「API-003」の詳細定義が、章「リクエスト/レスポンス定義」にありません
-# [NG] 28行目: 更新系の操作「API-003」(DELETE) の方針が、章「冪等性」の表にありません
-# [NG] 34行目: 詳細定義「API-001」のリクエストに、オフセット方式のページングのパラメーター (例: offset、page) がありません
-# [NG] 34行目: 詳細定義「API-001」のリクエストに、1ページの件数のパラメーター (例: limit) がありません
-# [NG] 50行目: 詳細定義「API-002」の「PUT /v1/reservations」が、エンドポイント一覧の「POST /v1/reservations」 (22行目) と違います
-# [NG] 67行目: エラーコード「RESERVATION_CONFLICT」がエラー体系の表に定義されていません
-# [NG] 69行目: 詳細定義「API-009」がエンドポイント一覧にありません
-# [NG] 69行目: 詳細定義「API-009」に「エラー」の見出しがありません
-# [NG] 77行目: 詳細定義「API-009」の「レスポンス」が未設定です (「TODO」)
-# [NG] 77行目: 未記入の印「TODO」が残っています
-# [NG] 79行目: 章「エラー体系」に、エラーの本文の形がありません。JSON の例か、項目の表 (項目、型、説明) を書く
-# [NG] 91行目: 「認可の判定」が未設定です (「調整中」)
-# [NG] 97行目: 章「ページング」に「終端の判定:」の行がありません
-# [NG] 101行目: 既定の件数 200 件が、上限の件数 100 件より多くなっています
-# [NG] 111行目: 冪等性「API-002」の「方式」が未設定です (「未定」)
-# [NG] 121行目: 「廃止の予告期間」に期間の数値と単位 (例: 6 か月) がありません
-# NG: 21件
 ```
 
 ## システムテスト計画書の作成と検査 (system-test-plan)
@@ -386,31 +272,8 @@ python3 plugins/docs-tools/skills/api-design-writer/scripts/api-design-check.py 
 ```sh
 python3 plugins/docs-tools/skills/system-test-plan/scripts/system-test-check.py \
   plugins/docs-tools/skills/system-test-plan/samples/order-system-sample.md
-# 検査: plugins/docs-tools/skills/system-test-plan/samples/order-system-sample.md
-# NG: 0件
-
 python3 plugins/docs-tools/skills/system-test-plan/scripts/system-test-check.py \
   plugins/docs-tools/tests/fixtures/system-test-bad.md
-# 検査: plugins/docs-tools/tests/fixtures/system-test-bad.md
-# [NG] 必須の章「リスク」がありません
-# [NG] 7行目: 計画の前提の表の「テスト責任者」が「未定」です。役割かチーム名を書く
-# [NG] 8行目: テスト期間「2026-08-28 から 2026-08-03」は開始日が終了日より後です
-# [NG] 9行目: 最終更新日「2026年7月10日」が 2026-07-10 の形式 (YYYY-MM-DD) の実在する日付ではありません
-# [NG] 11行目: 未記入の印「TODO」が残っています
-# [NG] 15行目: 章「テスト範囲」の表に必須の列「根拠」がありません
-# [NG] 17行目: 範囲ID「TR-001」を、どのテスト種別も参照していません。テスト種別の表の実施内容に書く
-# [NG] 35行目: 環境の表の1行目で「本番との差異」が空です
-# [NG] 35行目: 環境の表の「管理者」が「-」です。役割かチーム名を書く
-# [NG] 47行目: 未記入の印「<連絡先>」が残っています
-# [NG] 53行目: スケジュールの表の1行目は開始日「2026-08-14」が終了日「2026-08-03」より後です
-# [NG] 59行目: 入退場基準「CR-001」の基準「環境が十分に整っていること」に数値と単位または件数がありません。完了率、件数、未解決障害数などで書く
-# [NG] 60行目: 基準ID「CR-001」が重複しています (最初は59行目)
-# [NG] 60行目: 入退場基準「CR-001」の基準「品質上問題ないこと」に数値と単位または件数がありません。完了率、件数、未解決障害数などで書く
-# [NG] 62行目: 章「障害管理」に「障害票の置き場:」の行がありません
-# [NG] 62行目: 章「障害管理」に「重大度の判定者:」の行がありません
-# [NG] 66行目: 障害管理の重大度「1」の「初動連絡」「速やかに連絡」に時間または営業日の数値がありません
-# [NG] 66行目: 障害管理の重大度「1」の「対応期限」「早めに直す」に時間または営業日の数値がありません
-# NG: 18件
 ```
 
 ## Runbook の作成と検査 (runbook-writer)
@@ -420,22 +283,8 @@ python3 plugins/docs-tools/skills/system-test-plan/scripts/system-test-check.py 
 ```sh
 python3 plugins/docs-tools/skills/runbook-writer/scripts/runbook-check.py \
   plugins/docs-tools/skills/runbook-writer/samples/runbook-sample.md
-# 検査: plugins/docs-tools/skills/runbook-writer/samples/runbook-sample.md
-# NG: 0件
-
 python3 plugins/docs-tools/skills/runbook-writer/scripts/runbook-check.py \
   plugins/docs-tools/tests/fixtures/runbook-bad.md
-# 検査: plugins/docs-tools/tests/fixtures/runbook-bad.md
-# [NG] 必須の章「適用範囲」がありません
-# [NG] 3行目: 運用の前提の表に「対象環境」がありません
-# [NG] 7行目: 最終更新日「2026年3月12日」が 2026-03-12 の形式 (YYYY-MM-DD) の実在する日付ではありません
-# [NG] 11行目: 未記入の印「TODO」が残っています
-# [NG] 13行目: テンプレートの書き方の説明 (行頭が「>」の引用) が残っています。消す。人の発言などを引用するときは、コードブロックに入れる
-# [NG] 17行目: 章「監視ポイント」の表に必須の列「正常値」、「警報の宛先」がありません
-# [NG] 25行目: 未記入の印「<サービス名>」が残っています
-# [NG] 27行目: エスカレーションの表に行がありません
-# [NG] 44行目: 関係者連絡の表の1行目で「連絡先」が空です
-# NG: 9件
 ```
 
 ## 脅威モデリング報告書の作成と検査 (threat-model-writer)
@@ -445,19 +294,8 @@ python3 plugins/docs-tools/skills/runbook-writer/scripts/runbook-check.py \
 ```sh
 python3 plugins/docs-tools/skills/threat-model-writer/scripts/threat-model-check.py \
   plugins/docs-tools/skills/threat-model-writer/samples/llm-agent-sample.md
-# 検査: plugins/docs-tools/skills/threat-model-writer/samples/llm-agent-sample.md
-# NG: 0件
-
 python3 plugins/docs-tools/skills/threat-model-writer/scripts/threat-model-check.py \
   plugins/docs-tools/tests/fixtures/threat-model-bad.md
-# 検査: plugins/docs-tools/tests/fixtures/threat-model-bad.md
-# [NG] 必須の章「保護資産」がありません
-# [NG] 39行目: 脅威 ID「T-02」が重複しています (最初は 38行目)
-# [NG] 40行目: 脅威「T-03」に対策も受容判断もありません
-# [NG] 52行目: 脅威「T-01」のリスク「低」が、影響度 2 × 発生可能性 3 の判定「高」と違います
-# [NG] 60行目: 未記入の印「TODO」が残っています
-# [NG] 61行目: 章「対策と担当・期限」が、脅威一覧に存在しない ID「T-09」を参照しています
-# NG: 6件
 ```
 
 ## 障害報告書の作成と検査 (write-postmortem)
@@ -467,16 +305,8 @@ python3 plugins/docs-tools/skills/threat-model-writer/scripts/threat-model-check
 ```sh
 python3 plugins/docs-tools/skills/write-postmortem/scripts/postmortem-check.py \
   plugins/docs-tools/skills/write-postmortem/samples/postmortem-sample.md
-# 検査: plugins/docs-tools/skills/write-postmortem/samples/postmortem-sample.md
-# NG: 0件
-
 python3 plugins/docs-tools/skills/write-postmortem/scripts/postmortem-check.py \
   plugins/docs-tools/tests/fixtures/postmortem-bad.md
-# 検査: plugins/docs-tools/tests/fixtures/postmortem-bad.md
-# [NG] 必須の章「影響範囲」がありません
-# [NG] 7行目: タイムラインに時間帯 (JST、UTC など) が書いてありません。章の1文目に書く
-# [NG] 11行目: タイムラインの時刻「9:52」が 2026-03-10 09:30 の形式 (YYYY-MM-DD HH:MM、24時間制) の実在する日時ではありません
-# ...
 ```
 
 ## ライセンス

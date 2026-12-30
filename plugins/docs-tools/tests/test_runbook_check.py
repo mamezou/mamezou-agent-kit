@@ -1,7 +1,7 @@
 """runbook-check.py の回帰検査。実行: python3 -m pytest plugins/docs-tools/tests
 
 完成サンプルを1か所ずつ書き換えた文書を一時ディレクトリに作り、終了コードと [NG] の文言を比べる。
-あわせて、完成サンプルの運用条件と README の実行例が実際の出力とずれないことを確かめる。
+あわせて、完成サンプルの運用条件、不良例の標準出力全文、README の実行コマンド掲載を確かめる。
 ネットワークには接続しない。
 """
 
@@ -313,18 +313,28 @@ def test_usage_errors(tmp_path):
     assert result.returncode == 2
 
 
-def test_readme_bad_example_output_is_exact():
-    """README の不良例の出力は、行番号と件数を含めて実際の出力の全文と同じ。"""
+def test_bad_example_output_and_readme_commands():
+    """不良例の標準出力全文 (行番号と件数を含む) と、README に実行コマンド例が掲載されていることを確かめる。"""
+    script = "plugins/docs-tools/skills/runbook-writer/scripts/runbook-check.py"
+    sample = "plugins/docs-tools/skills/runbook-writer/samples/runbook-sample.md"
+    target = "plugins/docs-tools/tests/fixtures/runbook-bad.md"
     output = run_bad_from_repo_root()
-    command = (
-        "python3 plugins/docs-tools/skills/runbook-writer/scripts/runbook-check.py " + "\\" + "\n"
-        "  plugins/docs-tools/tests/fixtures/runbook-bad.md\n"
-    )
+    assert output.splitlines() == [
+        f"検査: {target}",
+        "[NG] 必須の章「適用範囲」がありません",
+        "[NG] 3行目: 運用の前提の表に「対象環境」がありません",
+        "[NG] 7行目: 最終更新日「2026年3月12日」が 2026-03-12 の形式 (YYYY-MM-DD) の実在する日付ではありません",
+        "[NG] 11行目: 未記入の印「TODO」が残っています",
+        "[NG] 13行目: テンプレートの書き方の説明 (行頭が「>」の引用) が残っています。消す。人の発言などを引用するときは、コードブロックに入れる",
+        "[NG] 17行目: 章「監視ポイント」の表に必須の列「正常値」、「警報の宛先」がありません",
+        "[NG] 25行目: 未記入の印「<サービス名>」が残っています",
+        "[NG] 27行目: エスカレーションの表に行がありません",
+        "[NG] 44行目: 関係者連絡の表の1行目で「連絡先」が空です",
+        "NG: 9件",
+    ]
     readme = PLUGIN_README.read_text(encoding="utf-8")
-    match = re.search(re.escape(command) + r"((?:# .*\n)+)```", readme)
-    assert match, "README に runbook-bad.md の実行例と出力がない"
-    documented = "".join(f"# {line}\n" for line in output.splitlines())
-    assert match.group(1) == documented
+    assert f"python3 {script} \\\n  {sample}\n" in readme
+    assert f"python3 {script} \\\n  {target}\n" in readme
 
 
 def test_sample_references_cover_operations_tools():
