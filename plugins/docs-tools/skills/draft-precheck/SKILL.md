@@ -1,6 +1,6 @@
 ---
 name: draft-precheck
-description: 書いた文面や資料を送る・公開する前に、同梱スクリプトの機械検査、情報保護の確認、コードブロックの出どころ確認を行う。用途別プロファイル (internal / external-message / deliverable / article) で、スクリプトの当たりをどう判定するかを分ける。「送る前に見て」「公開前にチェック」「/docs-tools:draft-precheck」で呼び出す。
+description: 文面や資料を送る・公開する前に、機械検査、情報保護、コードブロックの出どころを確認する。用途別プロファイル (internal/external-message/deliverable/article) でスクリプトの当たりの判定を分ける。「送る前に見て」「公開前にチェック」「/docs-tools:draft-precheck」で呼び出す。
 argument-hint: "[--profile internal|external-message|deliverable|article] [--slides] <チェック対象ファイル>"
 ---
 

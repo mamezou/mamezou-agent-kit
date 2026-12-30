@@ -1,6 +1,6 @@
 ---
 name: send-draft
-description: Teams (先方向け) / Slack (内部向け) / メール (先方・内部向け) の送付文面ドラフトを作成し、`/docs-tools:draft-precheck` の送付前チェックまで行う。先方向けの文面は、過去の送信済み実例と `templates/` のひな形を使う。送信は依頼者本人が行う。ドラフトは docs/drafts/ 配下に <チャネル>-<宛先>-<件名>-YYYYMMDD-draft.txt で作る。
+description: Teams (先方向け) / Slack (内部向け) / メール (先方・内部向け) の送付文面ドラフトを作り、`/docs-tools:draft-precheck` の送付前チェックまで行う。先方向けは過去の送信済み実例と `templates/` のひな形を使う。送信は依頼者本人が行い、ドラフトは docs/drafts/ 配下に保存する。
 argument-hint: <teams|slack|email> <宛先> <件名の要旨>
 ---
 
