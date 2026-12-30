@@ -820,6 +820,42 @@ run "BC-7 PreToolUse (require-reading のツールの規則) -> block" 2 require
 run "BC-8 PostToolUse (tool-result-check) -> pass + 通知" 0 tool-result-check.sh "$BROKEN" "$IN/tc-noid.json" "設定ファイルが読めません"
 
 echo
+echo "== 一括 jq 抽出の境界条件・安全側動作 (NUL・不正要素・相対 cwd・他セクション型不正・制御文字) =="
+printf '{"tool_name":"Write","cwd":"%s","transcript_path":"%s","tool_input":{"file_path":".claude/settings.json","content":"a\\u00001\\u0000{}\\u0000x\\u0000false\\u0000false"}}\n' "$PROJ" "$TR/hg-nogo.jsonl" > "$IN/hg-nul.json"
+run "HG-18 本文に NUL (\\u0000) を含めても設定キャッシュを上書きできず block" 2 harness-change-check.sh "$EX" "$IN/hg-nul.json" "[harness-go]"
+printf '{"tool_name":"MultiEdit","cwd":"%s","transcript_path":"%s","tool_input":{"file_path":".claude/settings.json","edits":["bad",{"new_string":{}}]}}\n' "$PROJ" "$TR/hg-nogo.jsonl" > "$IN/hg-badmulti.json"
+run "HG-19 不正な MultiEdit 要素でもファイル保護が無効にならず block" 2 harness-change-check.sh "$CFG" "$IN/hg-badmulti.json" "[harness-go]"
+
+CFG_BADTYPES="$W/badtypes.json"
+jq '.toolResultCheck.rules=true | .cloudChange=false | .draftPrecheck.honorific="x"' "$CFG" > "$CFG_BADTYPES"
+bash_input "$TR/cg-nogo.jsonl" "$PROJ" "echo hi" > "$IN/bc-echohi.json"
+run "BC-9 無関係なセクションの型エラーで通常の echo hi を止めない -> pass" 0 cloud-change-check.sh "$CFG_BADTYPES" "$IN/bc-echohi.json"
+
+mkdir -p "$PROJ/subrel"
+printf '{"tool_name":"Edit","cwd":"subrel","transcript_path":"%s","tool_input":{"file_path":"%s","old_string":"a","new_string":"b"}}\n' "$TR/rr-noread.jsonl" "$PROJ/TODO.md" > "$IN/rr-relcwd.json"
+rel_rc=0
+(cd "$PROJ" && env -u CLAUDE_PROJECT_DIR -u HARNESS_CONFIG bash "$H/require-reading.sh" < "$IN/rr-relcwd.json" >/dev/null 2>&1) || rel_rc=$?
+check "RR-10 相対 cwd (subrel) からの親ディレクトリ探索が無限ループせず発火" 2 "$rel_rc"
+
+CFG_RRML="$W/rrml.json"
+jq '.requireReading.rules=[{"target":"*","hint":{"obj":1}},{"target":"*/docs/logs/*.md","requiredReadPattern":"(^|/)docs/logs/.*\\.md$","hint":"1行目\n2行目\u001f3行目","mode":"logs"}]' "$CFG" > "$CFG_RRML"
+touch "$WORKLOG" "$ALT_WORKLOG"
+run "RR-11 複数行・\\u001f 入り hint や先行オブジェクト hint でも既存ログ必読が効く -> block" 2 require-reading.sh "$CFG_RRML" "$IN/rr-logalt.json" "既存ログファイル"
+
+CFG_CGCOMMA="$W/cgcomma.json"
+jq '.cloudChange.projects=[{"name":"p1","clis":["aws,cdk"],"runbookPattern":"rg\\.md"},{"name":"p2","clis":["aws"],"runbookPattern":"rg\u001fnotfound\\.md","runbookHint":"hint\u001f1"}]' "$CFG" > "$CFG_CGCOMMA"
+bash_input "$TR/cg-go.jsonl" "$PROJ" "aws s3 rm s3://b/k" > "$IN/cg-comma.json"
+run "CG-18 clis のカンマ非分割と runbookPattern 内の \\u001f 保持 -> block" 2 cloud-change-check.sh "$CFG_CGCOMMA" "$IN/cg-comma.json" "直近で手順書"
+
+CFG_TC1F="$W/tc1f.json"
+jq '.toolResultCheck.rules=[{"tool":"__create_draft$","successPattern":"id\u001f=[0-9]+","hint":"ID"}]' "$CFG" > "$CFG_TC1F"
+run "TC-11 successPattern 内の \\u001f が途中で切れず不一致を通知" 2 tool-result-check.sh "$CFG_TC1F" "$IN/tc-id.json" "成立していないものとして"
+
+CFG_DM1F="$W/dm1f.json"
+jq '.draftPrecheck.toolRules=[{"tool":"__create_draft$","fields":["body"],"requiredFields":["\u001ffoo"]}]' "$CFG" > "$CFG_DM1F"
+run "DM-37 requiredFields が \\u001f で始まっても欠落を検知 -> block" 2 draft-precheck.sh "$CFG_DM1F" "$IN/dm-clean.json" "必須の項目"
+
+echo
 echo "== replay.sh (過去の記録での再生) =="
 # 出力の 1 行: 時刻 / session_id / 行 / hook / ツール / メッセージの 1 行目 (TSV)
 rp_count() { # rp_count <出力> <固定文字列>  一致する行数を出す

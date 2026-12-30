@@ -46,17 +46,11 @@ harness_load_config "$input"
 harness_config_guard pre
 
 [[ -n "$HARNESS_CONFIG_PATH" ]] || exit 0
-[[ "$(printf '%s' "$input" | jq -r '.tool_name // empty')" == "Bash" ]] || exit 0
+[[ "$HARNESS_IN_TOOL" == "Bash" ]] || exit 0
 
 principal=$(harness_principal)
 
-sdd_gate_state=$(printf '%s' "$HARNESS_CONFIG_JSON" | jq -r '
-  if (.sddGate == null) then "unset"
-  elif (.sddGate | type) != "object" then "invalid_gate"
-  elif (.sddGate | has("enabled")) and (.sddGate.enabled != null) and ((.sddGate.enabled | type) != "boolean") then "invalid_enabled"
-  elif (.sddGate.enabled == true) then "enabled"
-  else "disabled"
-  end' 2>/dev/null || echo "invalid_gate")
+sdd_gate_state="$HARNESS_SDD_GATE_STATE"
 
 if [[ "$sdd_gate_state" == "unset" || "$sdd_gate_state" == "disabled" ]]; then
   exit 0
@@ -76,7 +70,7 @@ MSG
   exit 2
 fi
 
-command=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null || true)
+command="$HARNESS_IN_COMMAND"
 [[ -n "$command" ]] || exit 0
 
 # git / gh (およびクォート分割・エスケープ・変数展開・コマンド置換) の可能性が一切無ければ即通過
@@ -84,7 +78,7 @@ if [[ "$command" != *git* && "$command" != *gh* && "$command" != *g[\'\"\\]* && 
   exit 0
 fi
 
-cwd=$(printf '%s' "$input" | jq -r '.cwd // empty')
+cwd="$HARNESS_IN_CWD"
 
 # プロジェクト基準ディレクトリ proj_dir の決定 (harness_load_config の解決順と整合):
 #   1. HARNESS_CONFIG_PATH が <proj>/.claude/<file> にある場合は、その親の親 (<proj>)
