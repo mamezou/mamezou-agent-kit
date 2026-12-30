@@ -96,7 +96,7 @@ MSG
     exit 2
   fi
 
-  transcript=$(printf '%s' "$input" | jq -r '.transcript_path // empty')
+  transcript="$HARNESS_IN_TRANSCRIPT"
   if [[ -z "$transcript" || ! -f "$transcript" ]]; then
     if [[ "$(cfg '.requireReading.onMissingTranscript' 'block')" == "warn" ]]; then
       printf '[必読資料の未読: 警告] transcript が取得できない環境のため、%s の事前読み取り確認をスキップして通しました。\n' "$hint" >&2
@@ -139,7 +139,7 @@ MSG
   exit 2
 }
 
-tool_name=$(printf '%s' "$input" | jq -r '.tool_name // empty')
+tool_name="$HARNESS_IN_TOOL"
 case "$tool_name" in
   ""|Write|Edit|MultiEdit) : ;;
   *)
@@ -154,7 +154,7 @@ if [[ "${rule_count:-0}" -eq 0 ]]; then
 fi
 
 # 1) cwd 取得 (相対パス解決にのみ使用。cwd では発火制限しない)
-cwd=$(printf '%s' "$input" | jq -r '.cwd // empty')
+cwd="$HARNESS_IN_CWD"
 
 # パスを cwd 基準の絶対パスへ正規化する (`/./` と重複スラッシュ、末尾の `/` を畳む)
 # シンボリックリンクと `..` は解決しない (存在しないファイルも扱うため)
@@ -169,7 +169,7 @@ normalize_path() {
 }
 
 # 2) 編集対象ファイルパス抽出
-file_path=$(printf '%s' "$input" | jq -r '.tool_input.file_path // .tool_input.path // empty')
+file_path="$HARNESS_IN_FILE_PATH"
 if [[ -z "$file_path" ]]; then
   exit 0
 fi
@@ -179,26 +179,36 @@ target_file_path=$(normalize_path "$file_path")
 # 3) クリティカル判定 (target_file_path で cwd 非依存に判定)
 #    同じ target に複数の rule が一致することがあるため、最初の 1 件で止めず、
 #    一致する rule をすべて集める。必読資料は rule ごとに順に検査する。
-matching_rules=()
-while IFS= read -r rule; do
-  [[ -z "$rule" ]] && continue
-  pat=$(printf '%s' "$rule" | jq -r '.target // empty')
-  [[ -z "$pat" ]] && continue
+matching_pats=()
+matching_hints=()
+matching_modes=()
+while IFS= read -r -d '' r_target \
+   && IFS= read -r -d '' r_pat \
+   && IFS= read -r -d '' r_hint \
+   && IFS= read -r -d '' r_mode; do
+  [[ -z "$r_target" ]] && continue
   case "$target_file_path" in
-    $pat)
-      matching_rules+=("$rule")
+    $r_target)
+      matching_pats+=("$r_pat")
+      matching_hints+=("$r_hint")
+      matching_modes+=("$r_mode")
       ;;
   esac
-done < <(cfg_list '.requireReading.rules[]? | @json')
+done < <(printf '%s' "$HARNESS_CONFIG_JSON" | jq -j '
+  def s(f): (try (f // "") catch "") | if . == null or . == false then "" elif type == "string" then . else tostring end | gsub("\u0000"; "") | sub("\n+$"; "");
+  (.requireReading.rules // [])[]? | select(type == "object")
+  | [s(.target), s(.requiredReadPattern), s(.hint), s(.mode)]
+  | map(. + "\u0000") | join("")' 2>/dev/null || true)
 
-if [[ "${#matching_rules[@]}" -eq 0 ]]; then
+if [[ "${#matching_pats[@]}" -eq 0 ]]; then
   exit 0
 fi
 
 # 4) transcript 取得
-transcript=$(printf '%s' "$input" | jq -r '.transcript_path // empty')
+transcript="$HARNESS_IN_TRANSCRIPT"
 if [[ -z "$transcript" || ! -f "$transcript" ]]; then
-  first_name=$(printf '%s' "${matching_rules[0]}" | jq -r '.hint // "対象資料"')
+  first_name="${matching_hints[0]}"
+  [[ -n "$first_name" ]] || first_name="対象資料"
   if [[ "$(cfg '.requireReading.onMissingTranscript' 'block')" == "warn" ]]; then
     printf '[必読資料の未読: 警告] transcript が取得できない環境のため、%s の事前読み取り確認をスキップして通しました。\n' "$first_name" >&2
     exit 0
@@ -225,13 +235,14 @@ read_files=$(tail -200 "$(harness_read_transcript "$input")" \
       | .input.file_path // .input.path // empty' 2>/dev/null || true)
 
 # 7) 一致した rule を順に検査する。未読が 1 件でもあれば止める
-for rule in "${matching_rules[@]}"; do
-  related_pattern=$(printf '%s' "$rule" | jq -r '.requiredReadPattern // empty')
+for (( rule_idx = 0; rule_idx < ${#matching_pats[@]}; rule_idx++ )); do
+  related_pattern="${matching_pats[$rule_idx]}"
+  target_name="${matching_hints[$rule_idx]}"
+  rule_mode="${matching_modes[$rule_idx]}"
   [[ -n "$related_pattern" ]] || continue
-  target_name=$(printf '%s' "$rule" | jq -r '.hint // empty')
   [[ -n "$target_name" ]] || target_name="対象資料"
   is_logs=0
-  [[ "$(printf '%s' "$rule" | jq -r '.mode // empty')" == "logs" ]] && is_logs=1
+  [[ "$rule_mode" == "logs" ]] && is_logs=1
 
   if [[ "$is_logs" -eq 1 ]]; then
     if [[ -f "$target_file_path" ]]; then

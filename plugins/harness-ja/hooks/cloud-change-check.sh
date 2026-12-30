@@ -57,10 +57,10 @@ fi
 principal=$(harness_principal)
 
 # 1) cwd 取得 (案件判定の補助にのみ使用。cwd では発火制限しない)
-cwd=$(printf '%s' "$input" | jq -r '.cwd // empty')
+cwd="$HARNESS_IN_CWD"
 
 # 2) Bash コマンド抽出
-command=$(printf '%s' "$input" | jq -r '.tool_input.command // empty')
+command="$HARNESS_IN_COMMAND"
 if [[ -z "$command" ]]; then
   exit 0
 fi
@@ -202,9 +202,12 @@ project=""
 runbook_pattern=""
 runbook_hint=""
 guide_ref=""
-while IFS= read -r proj; do
-  [[ -z "$proj" ]] && continue
-  name=$(printf '%s' "$proj" | jq -r '.name // empty')
+while IFS= read -r -d '' name \
+   && IFS= read -r -d '' clis_nl \
+   && IFS= read -r -d '' cwd_match \
+   && IFS= read -r -d '' p_rb_pat \
+   && IFS= read -r -d '' p_rb_hint \
+   && IFS= read -r -d '' p_guide; do
   [[ -z "$name" ]] && continue
   cli_hit=0
   while IFS= read -r c; do
@@ -212,18 +215,22 @@ while IFS= read -r proj; do
     case " ${detected_clis} " in
       *" $c "*) cli_hit=1 ;;
     esac
-  done < <(printf '%s' "$proj" | jq -r '.clis[]?')
+  done <<< "$clis_nl"
   [[ "$cli_hit" -eq 1 ]] || continue
-  cwd_match=$(printf '%s' "$proj" | jq -r '.cwdMatch // empty')
   if [[ -n "$cwd_match" ]] && ! cwd_matches "$cwd_match"; then
     continue
   fi
   project="$name"
-  runbook_pattern=$(printf '%s' "$proj" | jq -r '.runbookPattern // empty')
-  runbook_hint=$(printf '%s' "$proj" | jq -r '.runbookHint // empty')
-  guide_ref=$(printf '%s' "$proj" | jq -r '.guideRef // empty')
+  runbook_pattern="$p_rb_pat"
+  runbook_hint="$p_rb_hint"
+  guide_ref="$p_guide"
   break
-done < <(cfg_list '.cloudChange.projects[]? | @json')
+done < <(printf '%s' "$HARNESS_CONFIG_JSON" | jq -j '
+  def s(f): (try (f // "") catch "") | if . == null or . == false then "" elif type == "string" then . else tostring end | gsub("\u0000"; "") | sub("\n+$"; "");
+  def clis_str(f): (try [(f)[]? | if . == null or . == false then empty elif type == "string" then . else tostring end | gsub("\u0000"; "") | sub("\n+$"; "")] catch []) | join("\n");
+  (.cloudChange.projects // [])[]? | select(type == "object")
+  | [s(.name), clis_str(.clis), s(.cwdMatch), s(.runbookPattern), s(.runbookHint), s(.guideRef)]
+  | map(. + "\u0000") | join("")' 2>/dev/null || true)
 
 # どの案件にも一致しない変更系コマンドは、素通りさせずに設定の不足として止める
 if [[ -z "$project" ]]; then
@@ -247,7 +254,7 @@ fi
 go_token="[change-go: ${project}]"
 
 # 5) transcript 取得
-transcript=$(printf '%s' "$input" | jq -r '.transcript_path // empty')
+transcript="$HARNESS_IN_TRANSCRIPT"
 if [[ -z "$transcript" || ! -f "$transcript" ]]; then
   cat >&2 <<MSG
 [クラウド変更コマンドの停止]

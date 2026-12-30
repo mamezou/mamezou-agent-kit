@@ -29,26 +29,26 @@ harness_config_guard stop
 if ! cfg_enabled '.toolResultCheck'; then
   exit 0
 fi
+[[ "$(cfg '.toolResultCheck.rules | length' '0')" -gt 0 ]] || exit 0
 
-tool_name=$(printf '%s' "$input" | jq -r '.tool_name // empty')
+tool_name="$HARNESS_IN_TOOL"
 if [[ -z "$tool_name" ]]; then
   exit 0
 fi
 
 success_re=""
 hint=""
-while IFS= read -r rule; do
-  [[ -z "$rule" ]] && continue
-  pat=$(printf '%s' "$rule" | jq -r '.tool // empty')
-  [[ -z "$pat" ]] && continue
-  jq -en --arg n "$tool_name" --arg re "$pat" '$n | test($re)' >/dev/null 2>&1 || continue
-  # successPattern の無い規則は使わず、次の規則を見る
-  success_re=$(printf '%s' "$rule" | jq -r '.successPattern // empty')
-  [[ -z "$success_re" ]] && continue
-  hint=$(printf '%s' "$rule" | jq -r '.hint // empty')
-  break
-done < <(cfg_list '.toolResultCheck.rules[]? | @json')
-
+{
+  IFS= read -r -d '' success_re || true
+  IFS= read -r -d '' hint || true
+} < <(printf '%s' "$HARNESS_CONFIG_JSON" | jq -j --arg n "$tool_name" '
+  def s(f): (try (f // "") catch "") | if . == null or . == false then "" elif type == "string" then . else tostring end | gsub("\u0000"; "") | sub("\n+$"; "");
+  [(.toolResultCheck.rules // [])[]? | select(type == "object")
+   | {t: s(.tool), sp: s(.successPattern), h: s(.hint)}
+   | select(.t != "" and .sp != "")
+   | .t as $re | select(try ($n | test($re)) catch false)]
+  | first // empty
+  | [.sp, .h] | map(. + "\u0000") | join("")' 2>/dev/null || true)
 if [[ -z "$success_re" ]]; then
   exit 0
 fi

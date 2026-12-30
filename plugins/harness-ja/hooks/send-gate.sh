@@ -35,7 +35,7 @@ harness_config_guard pre
 
 [[ -n "$HARNESS_CONFIG_PATH" ]] || exit 0
 
-tool_name=$(printf '%s' "$input" | jq -r '.tool_name // empty' 2>/dev/null || true)
+tool_name="$HARNESS_IN_TOOL"
 [[ "$tool_name" == mcp__* ]] || exit 0
 
 # 送信のツールか (既定の正規表現 + extraTools)。正規表現として読めないものは飛ばす

@@ -54,8 +54,8 @@ harness_config_guard pre
 cfg_enabled '.draftPrecheck' || exit 0
 cfg_flag '.draftPrecheck.checks.bashWrites' 'false' || exit 0
 
-[[ "$(printf '%s' "$input" | jq -r '.tool_name // empty')" == "Bash" ]] || exit 0
-command=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null || true)
+[[ "$HARNESS_IN_TOOL" == "Bash" ]] || exit 0
+command="$HARNESS_IN_COMMAND"
 [[ -n "$command" ]] || exit 0
 
 # 設定の型が誤っているときは、対象のフォルダーが空として通さずに止める
@@ -99,7 +99,7 @@ elif grep -qE -- "${interp_re}.*(${write_call_re})" <<< "$flat"; then why="ス�
 fi
 [[ -n "$why" ]] || exit 0
 
-transcript=$(printf '%s' "$input" | jq -r '.transcript_path // empty')
+transcript="$HARNESS_IN_TRANSCRIPT"
 if [[ -n "$transcript" && -f "$transcript" ]]; then
   last_user_msg=$(harness_last_user_message "$transcript")
   if harness_has_token "$last_user_msg" '[hook-bypass: draft-precheck]'; then

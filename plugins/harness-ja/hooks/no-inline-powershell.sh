@@ -48,9 +48,9 @@ if ! cfg_enabled_optin '.noInlinePowershell'; then
 fi
 
 script_dir_hint=$(cfg '.noInlinePowershell.scriptDirHint' 'scripts/*.ps1')
-transcript=$(printf '%s' "$input" | jq -r '.transcript_path // empty')
-hook_cwd=$(printf '%s' "$input" | jq -r '.cwd // empty')
-stop_hook_active=$(printf '%s' "$input" | jq -r '.stop_hook_active // false')
+transcript="$HARNESS_IN_TRANSCRIPT"
+hook_cwd="$HARNESS_IN_CWD"
+stop_hook_active="$HARNESS_IN_STOP_ACTIVE"
 
 # cwdMatch が設定されていれば、cwd がパス区切り単位で一致するときだけ検査する。
 # pasteRun とインライン提示の両方に適用するため、どちらの検査より先に判定する。

@@ -92,11 +92,11 @@ check_on() { # check_on <検査名>
   cfg_flag ".draftPrecheck.checks.$1" 'true'
 }
 
-cwd=$(printf '%s' "$input" | jq -r '.cwd // empty')
+cwd="$HARNESS_IN_CWD"
 
-tool_name=$(printf '%s' "$input" | jq -r '.tool_name // empty')
+tool_name="$HARNESS_IN_TOOL"
 # tool_input が配列や文字列の入力でも、jq を異常終了させない (異常終了は 2 でないため、止まらない)
-file_path=$(printf '%s' "$input" | jq -r '.tool_input | if type == "object" then (.file_path // .path // empty) else empty end')
+file_path="$HARNESS_IN_FILE_PATH"
 
 # MCP ツールの呼び出し: toolRules に当たるものだけ、tool_input の文字列を検査する
 mcp_mode=0
@@ -160,38 +160,36 @@ if [[ "$mcp_mode" -eq 0 ]]; then
   # 除外パターン (内部用・送信済み等) はここで抜ける
   while IFS= read -r ex; do
     [[ -z "$ex" ]] && continue
-    if grep -qF -- "$ex" <<< "$file_path"; then
+    if [[ "$file_path" == *"$ex"* ]]; then
       exit 0
     fi
   done < <(cfg_list '.draftPrecheck.excludePatterns[]?')
 
   # tool_input から編集内容を取得
   case "$tool_name" in
-    Write)
-      content=$(printf '%s' "$input" | jq -r '.tool_input.content // empty')
-      ;;
-    Edit)
-      content=$(printf '%s' "$input" | jq -r '.tool_input.new_string // empty')
-      ;;
-    MultiEdit)
-      content=$(printf '%s' "$input" | jq -r '[.tool_input.edits[]? | .new_string] | join("\n")')
+    Write|Edit|MultiEdit)
+      content="$HARNESS_IN_CONTENT"
       ;;
     *) exit 0 ;;
   esac
 else
   # tool_input がオブジェクトでない呼び出しは、中身を検査できないため止める (null は本文なしとして扱う)
-  if ! printf '%s' "$input" | jq -e '.tool_input | type == "object" or type == "null"' >/dev/null 2>&1; then
+  if [[ "$HARNESS_IN_INPUT_TYPE" != "object" && "$HARNESS_IN_INPUT_TYPE" != "null" ]]; then
     printf '%s の tool_input がオブジェクトではないため、本文を検査できません。\n' "$tool_name" >&2
     exit 2
   fi
-  # fields[] に挙げた項目の文字列を、改行でつなぐ
-  content=$(printf '%s' "$input" | jq -r --argjson f "$fields_json" \
-    '(.tool_input // {}) as $t | [ $f[] | $t[.]? | strings ] | join("\n")')
-  # requiredFields[] に挙げた引数が、ない・空白だけ・文字列でないときは止める
-  missing=$(printf '%s' "$input" | jq -r --argjson r "$required_json" \
-    '(.tool_input // {}) as $t
-     | [ $r[] as $k | $t[$k]? as $v | select(($v | type) != "string" or (($v | gsub("\\s"; "")) | length) == 0) | $k ]
-     | join(", ")')
+  # fields[] の結合と requiredFields[] の欠落検査を 1 回の jq (NUL 区切り) で行う
+  missing=""
+  content=""
+  {
+    IFS= read -r -d '' missing || true
+    IFS= read -r -d '' content || true
+  } < <(printf '%s' "$input" | jq -j --argjson f "$fields_json" --argjson r "$required_json" '
+    def clean: gsub("\u0000"; "") | sub("\n+$"; "");
+    (.tool_input // {}) as $t
+    | ([ $r[] as $k | $t[$k]? as $v | select(($v | type) != "string" or (($v | gsub("\\s"; "")) | length) == 0) | $k ] | join(", ") | clean) as $miss
+    | ([ $f[] | $t[.]? | strings ] | join("\n") | clean) as $body
+    | [$miss, $body] | map(. + "\u0000") | join("")')
   if [[ -n "$missing" ]]; then
     cat >&2 <<MSG
 [送付文面の事前検査: 必須の項目なし]
@@ -206,7 +204,7 @@ fi
 [[ -z "$content" ]] && exit 0
 
 # バイパス判定 (それだけの行にある場合のみ有効)
-transcript=$(printf '%s' "$input" | jq -r '.transcript_path // empty')
+transcript="$HARNESS_IN_TRANSCRIPT"
 if [[ -n "$transcript" && -f "$transcript" ]]; then
   last_user_msg=$(harness_last_user_message "$transcript")
   if harness_has_token "$last_user_msg" '[hook-bypass: draft-precheck]'; then

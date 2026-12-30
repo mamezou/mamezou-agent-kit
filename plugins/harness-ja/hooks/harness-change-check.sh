@@ -49,27 +49,33 @@ fi
 principal=$(harness_principal)
 go_token=$(cfg '.harnessChange.token' '[harness-go]')
 
-# 除外パターン (設定が無ければ既定の 1 件)
+tool_name="$HARNESS_IN_TOOL"
+cwd="$HARNESS_IN_CWD"
+
 exclude_patterns=()
-while IFS= read -r ex; do
-  [[ -n "$ex" ]] && exclude_patterns+=("$ex")
-done < <(cfg_list '.harnessChange.excludePatterns[]?')
-if [[ ${#exclude_patterns[@]} -eq 0 ]]; then
-  exclude_patterns=(".claude/projects/")
-fi
+_exclude_loaded=0
+load_exclude_patterns() {
+  [[ "$_exclude_loaded" -eq 1 ]] && return 0
+  local ex
+  while IFS= read -r ex; do
+    [[ -n "$ex" ]] && exclude_patterns+=("$ex")
+  done < <(cfg_list '.harnessChange.excludePatterns[]?')
+  if [[ ${#exclude_patterns[@]} -eq 0 ]]; then
+    exclude_patterns=(".claude/projects/")
+  fi
+  _exclude_loaded=1
+}
 
 is_excluded() { # is_excluded <パス>
+  load_exclude_patterns
   local p="$1" ex
   for ex in "${exclude_patterns[@]}"; do
-    if grep -qF -- "$ex" <<< "$p"; then
+    if [[ "$p" == *"$ex"* ]]; then
       return 0
     fi
   done
   return 1
 }
-
-tool_name=$(printf '%s' "$input" | jq -r '.tool_name // empty')
-cwd=$(printf '%s' "$input" | jq -r '.cwd // empty')
 
 # 初期化の例外 (a): cp のコピー元がプラグイン配下なら通す
 # (プラグインのテンプレートを利用側へ複製する初期化を、承認なしで実行できるようにする)
@@ -106,7 +112,7 @@ target=""
 detail=""
 case "$tool_name" in
   Write|Edit|MultiEdit)
-    file_path=$(printf '%s' "$input" | jq -r '.tool_input.file_path // .tool_input.path // empty')
+    file_path="$HARNESS_IN_FILE_PATH"
     [[ -z "$file_path" ]] && exit 0
     case "$file_path" in
       /*) abs="$file_path" ;;
@@ -123,8 +129,9 @@ case "$tool_name" in
     fi
     ;;
   Bash)
-    command=$(printf '%s' "$input" | jq -r '.tool_input.command // empty')
+    command="$HARNESS_IN_COMMAND"
     [[ -z "$command" ]] && exit 0
+    [[ "$command" == *".claude/"* ]] || exit 0
     # 初期化の例外 (a)
     if is_plugin_copy "$command"; then
       exit 0
@@ -161,7 +168,7 @@ esac
 
 # 2) 最後の依頼者のテキスト入力 (ツール結果行・isMeta 行・origin.kind が human 以外の行・
 #    ローカルコマンドの記録を除く。判定は lib/config.sh の HARNESS_JQ_USER_INPUT)
-transcript=$(printf '%s' "$input" | jq -r '.transcript_path // empty')
+transcript="$HARNESS_IN_TRANSCRIPT"
 last_user_msg=""
 if [[ -n "$transcript" && -f "$transcript" ]]; then
   last_user_msg=$(harness_last_user_message "$transcript" 2000)
@@ -173,6 +180,7 @@ if harness_has_token "$last_user_msg" "$go_token"; then
 fi
 
 # 4) ブロック
+load_exclude_patterns
 exclude_hint=$(printf '%s, ' "${exclude_patterns[@]}" | sed 's/, $//')
 cat >&2 <<MSG
 [設定・規則ファイルの保護]
