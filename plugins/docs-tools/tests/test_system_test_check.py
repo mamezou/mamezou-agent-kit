@@ -6,7 +6,9 @@
 """
 
 from pathlib import Path
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import re
@@ -39,15 +41,17 @@ def load_module():
     return module
 
 
+MODULE = load_module()
+
+
 def run(path):
     """(終了コード, 行番号を除いた [NG] の文言の一覧, 出力の全文) を返す。"""
-    result = subprocess.run(
-        [sys.executable, str(CHECK), str(path)],
-        capture_output=True, text=True, encoding="utf-8", timeout=60,
-        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
-    )
-    messages = [m.group(1) for m in map(NG_LINE.fullmatch, result.stdout.splitlines()) if m]
-    return result.returncode, messages, result.stdout + result.stderr
+    stdout, stderr = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+        code = MODULE.main([str(CHECK), str(path)])
+    out_text = stdout.getvalue()
+    messages = [m.group(1) for m in map(NG_LINE.fullmatch, out_text.splitlines()) if m]
+    return code, messages, out_text + stderr.getvalue()
 
 
 def run_text(tmp_path, text):
@@ -582,6 +586,11 @@ def test_loose_or_reversed_criteria_fail(tmp_path, value):
     assert len(messages) == 1 and messages[0].startswith("入退場基準"), messages
 
 
+def test_reversed_unresolved_defect_criterion_reports_direction(tmp_path):
+    messages = check(tmp_path, with_cell("| CR-005 |", 2, "重大度1・2 の未解決障害が 5 件以上"))
+    assert len(messages) == 1 and "「5 件以上」の向きが逆か、ありません" in messages[0], messages
+
+
 @pytest.mark.parametrize("value", [
     "重大度1・2 の未解決障害がゼロ", "重大度1の障害数が 0", "重大度1の未解決障害が ０ 件", "重大度1の未解決障害がない", "重大度3の未解決障害が 5 件以下",
     "重大度3の未解決障害が３件以内", "未解決障害 ≦ 3 件", "未解決障害が 5 件を超えない", "重大度1の未解決障害が 0 件、重大度2が 3 件以下",
@@ -655,11 +664,13 @@ def test_criterion_for_one_test_type_is_compared_with_that_type(tmp_path):
 
 # 障害管理
 
-@pytest.mark.parametrize("value", ["0 分以内に連絡", "０ 分以内", "24 時間以降", "24 時間以上", "2 日後に連絡", "できるだけ早く"])
+@pytest.mark.parametrize("value", ["0 分以内に連絡", "０ 分以内", "検出から 0 分以内に連絡", "24 時間以降", "24 時間以上", "2 日後に連絡", "できるだけ早く"])
 def test_loose_incident_deadlines_fail(tmp_path, value):
     for column in (2, 3):
         messages = check(tmp_path, with_cell("| 1 | 業務が停止", column, value))
         assert len(messages) == 1 and messages[0].startswith("障害管理の重大度「1」の「"), messages
+        if "0" in value or "０" in value:
+            assert "の時間が 0 です" in messages[0], messages
 
 
 @pytest.mark.parametrize("value", [

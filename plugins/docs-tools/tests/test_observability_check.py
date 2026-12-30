@@ -6,7 +6,9 @@
 """
 
 from pathlib import Path
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import re
@@ -29,22 +31,24 @@ BAD = TESTS / "fixtures" / "observability-bad.md"
 NG_LINE = re.compile(r"\[NG\] (?:[0-9]+行目: )?(.*)")
 
 
-def run(path):
-    """(終了コード, 行番号を除いた [NG] の文言の一覧, 出力の全文) を返す。"""
-    result = subprocess.run(
-        [sys.executable, str(CHECK), str(path)],
-        capture_output=True, text=True, encoding="utf-8", timeout=60,
-        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
-    )
-    messages = [m.group(1) for m in map(NG_LINE.fullmatch, result.stdout.splitlines()) if m]
-    return result.returncode, messages, result.stdout + result.stderr
-
-
 def load_module():
     spec = importlib.util.spec_from_file_location("observability_check", CHECK)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+MODULE = load_module()
+
+
+def run(path):
+    """(終了コード, 行番号を除いた [NG] の文言の一覧, 出力の全文) を返す。"""
+    stdout, stderr = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+        code = MODULE.main([str(CHECK), str(path)])
+    out_text = stdout.getvalue()
+    messages = [m.group(1) for m in map(NG_LINE.fullmatch, out_text.splitlines()) if m]
+    return code, messages, out_text + stderr.getvalue()
 
 
 def run_text(tmp_path, text):
@@ -491,7 +495,7 @@ def test_decided_values_pass(value):
     assert not load_module().undecided(value)
 
 
-@pytest.mark.parametrize("value", ["未定。", "(未定)", "**未定**", "`-`", "未定（後日決定）", "担当者未定", "無し", "調整中", "なし。後日決める"])
+@pytest.mark.parametrize("value", ["未定。", "(未定)", "**未定**", "**未定**（後日決定）", "`-`", "未定（後日決定）", "担当者未定", "無し", "調整中", "なし。後日決める"])
 @pytest.mark.parametrize("old, owner", [
     ("| 30 分以内 | チャット `booking-alert` | 30 分間応答", "重大度「高」"),
     ("| 高 | チャット `booking-alert` | 30 分以内 |\n| AL-005", "アラート「AL-004」"),

@@ -8,7 +8,9 @@
 
 from pathlib import Path
 import ast
+import contextlib
 import importlib.util
+import io
 import os
 import re
 import subprocess
@@ -40,15 +42,25 @@ def load_module(path=CHECK):
     return module
 
 
+MODULE = load_module()
+
+
 def run(path, cwd=None):
     """(終了コード, [NG] の行の一覧, 出力の全文) を返す。"""
-    result = subprocess.run(
-        [sys.executable, str(CHECK), str(path)],
-        capture_output=True, text=True, encoding="utf-8", timeout=60, cwd=cwd,
-        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
-    )
-    problems = [line for line in result.stdout.splitlines() if line.startswith("[NG] ")]
-    return result.returncode, problems, result.stdout + result.stderr
+    if cwd is not None:
+        result = subprocess.run(
+            [sys.executable, str(CHECK), str(path)],
+            capture_output=True, text=True, encoding="utf-8", timeout=60, cwd=cwd,
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+        )
+        code, out_text, err_text = result.returncode, result.stdout, result.stderr
+    else:
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            code = MODULE.main([str(CHECK), str(path)])
+        out_text, err_text = stdout.getvalue(), stderr.getvalue()
+    problems = [line for line in out_text.splitlines() if line.startswith("[NG] ")]
+    return code, problems, out_text + err_text
 
 
 def run_text(tmp_path, text):

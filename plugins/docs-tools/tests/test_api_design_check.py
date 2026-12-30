@@ -6,7 +6,9 @@
 """
 
 from pathlib import Path
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import re
@@ -44,13 +46,11 @@ MODULE = load_check()
 
 
 def run(path):
-    """別のプロセスで実行し、(終了コード, 標準出力, 標準エラー) を返す。"""
-    result = subprocess.run(
-        [sys.executable, str(CHECK), str(path)],
-        capture_output=True, text=True, encoding="utf-8", timeout=60,
-        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
-    )
-    return result.returncode, result.stdout, result.stderr
+    """(終了コード, 標準出力, 標準エラー) を返す。"""
+    stdout, stderr = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+        code = MODULE.main([str(CHECK), str(path)])
+    return code, stdout.getvalue(), stderr.getvalue()
 
 
 def check(tmp_path, text):
@@ -621,10 +621,16 @@ def test_role_notations_pass(tmp_path, value):
     assert check(tmp_path, with_cell("| API-003 | POST |", 4, value)) == []
 
 
-@pytest.mark.parametrize("value", ["備品管理者、監査担当", "監査担当 (承認不要)", "備品管理者グループ", "公開担当者", "総務/備品管理者"])
-def test_unknown_role_beside_known_role_fails(tmp_path, value):
+@pytest.mark.parametrize("value, expected", [
+    ("備品管理者、監査担当", "認可の「監査担当」が、認証認可の表のロールにありません"),
+    ("監査担当 (承認不要)", "認可「監査担当 (承認不要)」に、認証認可の表のロールがありません"),
+    ("備品管理者グループ", "認可「備品管理者グループ」に、認証認可の表のロールがありません"),
+    ("公開担当者", "認可「公開担当者」に、認証認可の表のロールがありません"),
+    ("総務/備品管理者", "認可の「総務」が、認証認可の表のロールにありません"),
+])
+def test_unknown_role_beside_known_role_fails(tmp_path, value, expected):
     messages = messages_of(tmp_path, with_cell("| API-003 | POST |", 4, value))
-    assert len(messages) == 1 and "認証認可の表のロール" in messages[0], messages
+    assert len(messages) == 1 and expected in messages[0], messages
 
 
 # ---- HTTP ステータスとエラーの本文 ----
