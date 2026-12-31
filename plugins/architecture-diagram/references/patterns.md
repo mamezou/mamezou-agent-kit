@@ -9,12 +9,14 @@
 
 | 判断したいこと | テンプレート | 入っている要素 |
 |---|---|---|
+| AWS 3 層構成で、層の間の通信をどこまで許可しているか | `aws-3tier.drawio` | VPC、3 種類のサブネット × 2 AZ、ALB、AWS WAF、ECS、Amazon RDS、NAT ゲートウェイ、層ごとのセキュリティグループ |
 | AWS で 1 つの AZ が止まっても処理が続くか | `aws-multi-az.drawio` | VPC、3 種類のサブネット × 2 AZ、ALB、AWS WAF、ECS、Amazon SQS と VPC エンドポイント、Amazon RDS、Site-to-Site VPN |
 | Azure で 1 つのゾーンが止まっても処理が続くか | `azure-zone-redundant.drawio` | VNet、4 つのサブネット、2 ゾーン、Application Gateway、WAF ポリシー、VM、Service Bus、SQL Database、サイト間 VPN |
 | オンプレミスとの回線が止まったとき、どの経路に移るか | `hybrid-expressroute-vpn.drawio` | 上の Azure の要素、データセンター、ExpressRoute(常用)、サイト間 VPN(予備) |
 | style 文字列だけがほしい、またはオンプレミスだけの図 | `assets/template-*.drawio` | 枠、アイコン、線の例 |
 
 - 1 枚で答える判断事項は 1 つにする。AZ 障害と回線障害の両方を判断するなら、図を 2 枚に分ける
+- AWS の Web、アプリ、DB だけの構成は `aws-3tier.drawio` から始める。キューや拠点との接続があれば `aws-multi-az.drawio` から始める
 - AWS とオンプレミスのハイブリッドは `aws-multi-az.drawio` から始める。Direct Connect を常用にするなら、下の「差し替え」に従う
 - 該当するテンプレートがなければ、近いものを無理に使わず、`assets/template-*.drawio` から組み立てる
 
@@ -25,7 +27,7 @@
 | リージョン | AWS Cloud の中に枠を描く | VNet の名称に書く。複数リージョンの図では枠を描く |
 | VPC / VNet | リージョンの枠の中 | サブスクリプションの枠の中 |
 | 可用性ゾーン | VPC の中に枠を描き、その中にサブネットを置く。サブネットは 1 つの AZ に属する | サブネットの中に枠を描く。サブネットはゾーンをまたぐ |
-| ロードバランサー | VPC の中、AZ の枠の外に 1 つ。配置先のサブネットはラベルに書く | Application Gateway は専用サブネットの中。使うゾーンはラベルに書く |
+| ロードバランサー | VPC の中、AZ の枠の外に 1 つ。配置先のサブネットはラベルに書く。セキュリティグループの枠を描く図では、配置先のパブリックサブネットごとに描く | Application Gateway は専用サブネットの中。使うゾーンはラベルに書く |
 | WAF | VPC の外、リージョンの中(CloudFront 用はリージョンの外)。関連付け先へ破線 | WAF ポリシーを VNet の外に置き、関連付け先へ破線 |
 | DB | RDS と Aurora は DB 用サブネットの中。DynamoDB は VPC の外 | SQL Database は VNet の外。サブネットの Private Endpoint と結ぶ |
 | キュー | SQS は VPC の外、リージョンの中。閉域なら、アプリ用サブネットごとに置いた VPC エンドポイントと結ぶ | Service Bus は VNet の外。Private Endpoint と結ぶ(Premium が必要) |
@@ -38,6 +40,15 @@ ExpressRoute 回線は、課金上はサブスクリプションに属するリ�
 
 枠の中の要素は、XML でもその枠の子にしてある(`parent` が枠の id、座標は枠の左上からの値)。枠を動かすと中身と線の経由点も動く。
 要素を足すときも同じ形で書く。書き方は `drawio.md` の「枠と中身の親子関係」にある。
+
+セキュリティグループは、許可の範囲が判断事項に関わる図でだけ描く(`aws-3tier.drawio`)。サブネットの枠の中に `#DD344C` の実線の枠を置き、対象のアイコンを枠の子にする。
+枠の下段に、名称と許可するインバウンド通信を `許可: <送信元> から TCP <ポート>` の形で書く。同じセキュリティグループを複数の AZ で使うときは、同じ名称と許可を書いた枠を AZ ごとに置く。
+ALB も同じで、枠が AZ をまたがないよう、パブリックサブネットごとに枠とアイコンを置く。ALB が 1 つであることは注記に書く。WAF の破線は、AZ ごとに描いた ALB のアイコンすべてへ引く。
+通信の線には、どちらの AZ でも許可と同じポートのラベルを付ける。
+
+サブネットの枠に付く鍵の印は、draw.io での名前が `group_security_group` だが、AWS のサブネットの印である。セキュリティグループの枠には印を付けない。
+両方の枠を描く図では、取り違えを防ぐため、サブネットの名称の後に「サブネット」と書く(例: `app-private-a サブネット`)。
+`aws-3tier.drawio` は、枠の色の意味(パブリックサブネット、プライベートサブネット、セキュリティグループ)も凡例に載せている。
 
 WAF の破線は設定の関連付けで、通信の経路ではない。利用者からの線は、WAF を関連付けたロードバランサーへ直接引く。
 
@@ -100,8 +111,9 @@ WAF の破線は設定の関連付けで、通信の経路ではない。利用�
 
 | 変えたいこと | 直す箇所 |
 |---|---|
-| ECS を EC2 にする | `web-*` と `worker-*` の `shape` を `mxgraph.aws4.instance2` にし、ラベルを替える |
-| RDS を Aurora にする | `rds-*` の `shape` を `mxgraph.aws4.aurora_instance` にする。`edge-rds-replication` と `replication-label` は消し、注記をフェイルオーバーの説明に替える |
+| 3 層構成のポートを替える | `sg-app-*` と `sg-db-*` の許可の記載と、`edge-alb-app-*`、`edge-app-*-rds` のラベルを同じ値にする。ALB の受信ポートは `sg-alb-*` と `edge-igw-alb-*` を直す |
+| ECS を EC2 にする | `aws-3tier.drawio` は `app-*`、`aws-multi-az.drawio` は `web-*` と `worker-*` の `shape` を `mxgraph.aws4.instance2` にし、ラベルを替える |
+| RDS を Aurora にする | `rds-*` の `shape` を `mxgraph.aws4.aurora_instance` にする。`edge-rds-replication` と、`aws-multi-az.drawio` では `replication-label` も消し、注記をフェイルオーバーの説明に替える |
 | AWS の接続を Direct Connect にする | 拠点とリージョンの枠の間に `resIcon=mxgraph.aws4.direct_connect` を置き、`edge-vgw-cgw` を 2 本に分ける。VPN を予備に残すなら予備の線種で引く |
 | Azure の VM を VM Scale Sets にする | `vm-*` を消し、ゾーンの枠をまたぐ位置に `compute/VM_Scale_Sets.svg` を 1 つ置いて、ラベルに使うゾーンを書く |
 | SQS へ公開エンドポイントで接続する(閉域にしない) | `endpoint-sqs-*` とそのラベル、つながる線を消す。NAT ゲートウェイを通る経路として、タスク → NAT ゲートウェイ → インターネットゲートウェイ → SQS の線を引く |
@@ -113,6 +125,6 @@ WAF の破線は設定の関連付けで、通信の経路ではない。利用�
 python3 "${CLAUDE_SKILL_DIR}/scripts/check-drawio.py" --profile aws <図.drawio>
 ```
 
-- `--profile` には `aws`、`azure`、`hybrid` のどれかを指定する。テンプレートの要素を意図して消した図では、`--profile` を付けない
+- `--profile` には `aws`、`aws-3tier`、`azure`、`hybrid` のどれかを指定する。`aws-3tier.drawio` から作った図は `aws-3tier` にする(`aws` はキューと拠点接続も求める)。テンプレートの要素を意図して消した図では、`--profile` を付けない
 - 要素が足りないと出ても、実構成になければ足さない
 - 重なりと文字切れは検査できない。続けて `export-png.sh` で書き出し、目で確認する

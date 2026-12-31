@@ -1,0 +1,217 @@
+<mxfile host="Electron" version="30.4.1">
+  <diagram id="pattern-aws-3tier" name="AWS">
+    <mxGraphModel dx="1400" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1400" pageHeight="900" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="page-background" parent="1" style="fontFamily=IPAPGothic;rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=none;pointerEvents=0;" value="" vertex="1">
+          <mxGeometry height="898" width="1398" x="1" y="1" as="geometry" />
+        </mxCell>
+        <mxCell id="title" parent="1" style="fontFamily=IPAPGothic;text;html=1;fontSize=22;fontStyle=1;align=left;verticalAlign=middle;fontColor=#232F3E;" value="3 層 Web システムの AWS 構成と層の間で許可する通信" vertex="1">
+          <mxGeometry height="34" width="900" x="40" y="18" as="geometry" />
+        </mxCell>
+        <mxCell id="aws-cloud" parent="1" style="fontFamily=IPAPGothic;outlineConnect=0;gradientColor=none;html=1;whiteSpace=wrap;fontSize=16;fontStyle=1;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_aws_cloud_alt;strokeColor=#232F3E;fillColor=none;verticalAlign=top;align=left;spacingLeft=30;fontColor=#232F3E;dashed=0;" value="AWS Cloud" vertex="1">
+          <mxGeometry height="776" width="1170" x="190" y="60" as="geometry" />
+        </mxCell>
+        <mxCell id="region" parent="aws-cloud" style="fontFamily=IPAPGothic;outlineConnect=0;gradientColor=none;html=1;whiteSpace=wrap;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_region;strokeColor=#00A4A6;fillColor=none;dashed=1;dashPattern=3 1;verticalAlign=top;align=left;spacingLeft=30;fontSize=16;fontStyle=1;fontColor=#232F3E;" value="東京リージョン&#xa;ap-northeast-1" vertex="1">
+          <mxGeometry height="733" width="1130" x="22" y="32" as="geometry" />
+        </mxCell>
+        <mxCell id="vpc" parent="region" style="fontFamily=IPAPGothic;outlineConnect=0;gradientColor=none;html=1;whiteSpace=wrap;fontSize=15;fontStyle=1;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_vpc2;strokeColor=#8C4FFF;fillColor=none;verticalAlign=top;align=left;spacingLeft=30;fontColor=#8C4FFF;" value="VPC 10.0.0.0/16" vertex="1">
+          <mxGeometry height="580" width="1070" x="38" y="143" as="geometry" />
+        </mxCell>
+        <mxCell id="az-a" parent="vpc" style="fontFamily=IPAPGothic;rounded=0;whiteSpace=wrap;html=1;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;fillColor=none;strokeColor=#00A4A6;dashed=1;dashPattern=4 3;verticalAlign=top;align=left;spacingLeft=14;spacingTop=5;fontSize=13;fontStyle=1;fontColor=#414D5C;" value="AZ ap-northeast-1a" vertex="1">
+          <mxGeometry height="245" width="915" x="140" y="35" as="geometry" />
+        </mxCell>
+        <mxCell id="az-c" parent="vpc" style="fontFamily=IPAPGothic;rounded=0;whiteSpace=wrap;html=1;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;fillColor=none;strokeColor=#00A4A6;dashed=1;dashPattern=4 3;verticalAlign=top;align=left;spacingLeft=14;spacingTop=5;fontSize=13;fontStyle=1;fontColor=#414D5C;" value="AZ ap-northeast-1c" vertex="1">
+          <mxGeometry height="245" width="915" x="140" y="305" as="geometry" />
+        </mxCell>
+        <mxCell id="subnet-public-a" parent="az-a" style="fontFamily=IPAPGothic;outlineConnect=0;gradientColor=none;html=1;whiteSpace=wrap;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_security_group;strokeColor=#7AA116;fillColor=none;verticalAlign=top;align=left;spacingLeft=30;fontSize=13;fontStyle=1;fontColor=#232F3E;" value="public-a サブネット&#xa;10.0.0.0/24" vertex="1">
+          <mxGeometry height="205" width="280" x="12" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="subnet-app-a" parent="az-a" style="fontFamily=IPAPGothic;outlineConnect=0;gradientColor=none;html=1;whiteSpace=wrap;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_security_group;strokeColor=#00A4A6;fillColor=none;verticalAlign=top;align=left;spacingLeft=30;fontSize=13;fontStyle=1;fontColor=#232F3E;" value="app-private-a サブネット&#xa;10.0.10.0/24" vertex="1">
+          <mxGeometry height="205" width="245" x="345" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="subnet-db-a" parent="az-a" style="fontFamily=IPAPGothic;outlineConnect=0;gradientColor=none;html=1;whiteSpace=wrap;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_security_group;strokeColor=#00A4A6;fillColor=none;verticalAlign=top;align=left;spacingLeft=30;fontSize=13;fontStyle=1;fontColor=#232F3E;" value="db-private-a サブネット&#xa;10.0.20.0/24" vertex="1">
+          <mxGeometry height="205" width="263" x="640" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="subnet-public-c" parent="az-c" style="fontFamily=IPAPGothic;outlineConnect=0;gradientColor=none;html=1;whiteSpace=wrap;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_security_group;strokeColor=#7AA116;fillColor=none;verticalAlign=top;align=left;spacingLeft=30;fontSize=13;fontStyle=1;fontColor=#232F3E;" value="public-c サブネット&#xa;10.0.1.0/24" vertex="1">
+          <mxGeometry height="205" width="280" x="12" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="subnet-app-c" parent="az-c" style="fontFamily=IPAPGothic;outlineConnect=0;gradientColor=none;html=1;whiteSpace=wrap;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_security_group;strokeColor=#00A4A6;fillColor=none;verticalAlign=top;align=left;spacingLeft=30;fontSize=13;fontStyle=1;fontColor=#232F3E;" value="app-private-c サブネット&#xa;10.0.11.0/24" vertex="1">
+          <mxGeometry height="205" width="245" x="345" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="subnet-db-c" parent="az-c" style="fontFamily=IPAPGothic;outlineConnect=0;gradientColor=none;html=1;whiteSpace=wrap;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_security_group;strokeColor=#00A4A6;fillColor=none;verticalAlign=top;align=left;spacingLeft=30;fontSize=13;fontStyle=1;fontColor=#232F3E;" value="db-private-c サブネット&#xa;10.0.21.0/24" vertex="1">
+          <mxGeometry height="205" width="263" x="640" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="sg-alb-a" parent="subnet-public-a" style="fontFamily=IPAPGothic;rounded=0;whiteSpace=wrap;html=1;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;fillColor=none;strokeColor=#DD344C;verticalAlign=bottom;align=left;spacingLeft=8;spacingBottom=4;fontSize=12;fontColor=#DD344C;" value="sg-alb&#xa;許可: 0.0.0.0/0&#xa;から TCP 443" vertex="1">
+          <mxGeometry height="153" width="126" x="146" y="42" as="geometry" />
+        </mxCell>
+        <mxCell id="sg-alb-c" parent="subnet-public-c" style="fontFamily=IPAPGothic;rounded=0;whiteSpace=wrap;html=1;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;fillColor=none;strokeColor=#DD344C;verticalAlign=bottom;align=left;spacingLeft=8;spacingBottom=4;fontSize=12;fontColor=#DD344C;" value="sg-alb&#xa;許可: 0.0.0.0/0&#xa;から TCP 443" vertex="1">
+          <mxGeometry height="153" width="126" x="146" y="42" as="geometry" />
+        </mxCell>
+        <mxCell id="sg-app-a" parent="subnet-app-a" style="fontFamily=IPAPGothic;rounded=0;whiteSpace=wrap;html=1;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;fillColor=none;strokeColor=#DD344C;verticalAlign=bottom;align=left;spacingLeft=8;spacingBottom=4;fontSize=12;fontColor=#DD344C;" value="sg-app&#xa;許可: sg-alb から TCP 8080" vertex="1">
+          <mxGeometry height="153" width="205" x="20" y="42" as="geometry" />
+        </mxCell>
+        <mxCell id="sg-app-c" parent="subnet-app-c" style="fontFamily=IPAPGothic;rounded=0;whiteSpace=wrap;html=1;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;fillColor=none;strokeColor=#DD344C;verticalAlign=bottom;align=left;spacingLeft=8;spacingBottom=4;fontSize=12;fontColor=#DD344C;" value="sg-app&#xa;許可: sg-alb から TCP 8080" vertex="1">
+          <mxGeometry height="153" width="205" x="20" y="42" as="geometry" />
+        </mxCell>
+        <mxCell id="sg-db-a" parent="subnet-db-a" style="fontFamily=IPAPGothic;rounded=0;whiteSpace=wrap;html=1;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;fillColor=none;strokeColor=#DD344C;verticalAlign=bottom;align=left;spacingLeft=8;spacingBottom=4;fontSize=12;fontColor=#DD344C;" value="sg-db&#xa;許可: sg-app から TCP 5432" vertex="1">
+          <mxGeometry height="153" width="223" x="20" y="42" as="geometry" />
+        </mxCell>
+        <mxCell id="sg-db-c" parent="subnet-db-c" style="fontFamily=IPAPGothic;rounded=0;whiteSpace=wrap;html=1;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;fillColor=none;strokeColor=#DD344C;verticalAlign=bottom;align=left;spacingLeft=8;spacingBottom=4;fontSize=12;fontColor=#DD344C;" value="sg-db&#xa;許可: sg-app から TCP 5432" vertex="1">
+          <mxGeometry height="153" width="223" x="20" y="42" as="geometry" />
+        </mxCell>
+        <mxCell id="users" parent="1" style="fontFamily=IPAPGothic;sketch=0;outlineConnect=0;fontColor=#232F3E;gradientColor=none;fillColor=#242F3E;strokeColor=none;html=1;aspect=fixed;shape=mxgraph.aws4.users;" value="" vertex="1">
+          <mxGeometry height="60" width="60" x="65" y="457" as="geometry" />
+        </mxCell>
+        <mxCell id="users-label" parent="1" style="fontFamily=IPAPGothic;text;html=1;fontSize=13;fontStyle=1;align=center;verticalAlign=middle;fontColor=#232F3E;" value="利用者" vertex="1">
+          <mxGeometry height="20" width="100" x="45" y="521" as="geometry" />
+        </mxCell>
+        <mxCell id="waf" parent="region" style="fontFamily=IPAPGothic;sketch=0;outlineConnect=0;fontColor=#232F3E;gradientColor=none;fillColor=#DD344C;strokeColor=#FFFFFF;html=1;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.waf;" value="" vertex="1">
+          <mxGeometry height="60" width="60" x="369" y="28" as="geometry" />
+        </mxCell>
+        <mxCell id="waf-label" parent="region" style="fontFamily=IPAPGothic;text;html=1;fontSize=13;fontStyle=1;align=center;verticalAlign=middle;fontColor=#232F3E;" value="AWS WAF" vertex="1">
+          <mxGeometry height="18" width="100" x="349" y="92" as="geometry" />
+        </mxCell>
+        <mxCell id="igw" parent="vpc" style="fontFamily=IPAPGothic;sketch=0;outlineConnect=0;fontColor=#232F3E;gradientColor=none;fillColor=#8C4FFF;strokeColor=none;html=1;aspect=fixed;shape=mxgraph.aws4.internet_gateway;" value="" vertex="1">
+          <mxGeometry height="60" width="60" x="-30" y="222" as="geometry" />
+        </mxCell>
+        <mxCell id="igw-label" parent="vpc" style="fontFamily=IPAPGothic;text;html=1;fontSize=12;align=left;verticalAlign=middle;fontColor=#232F3E;" value="インターネット&#xa;ゲートウェイ" vertex="1">
+          <mxGeometry height="34" width="80" x="34" y="259" as="geometry" />
+        </mxCell>
+        <mxCell id="alb-a" parent="sg-alb-a" style="fontFamily=IPAPGothic;sketch=0;outlineConnect=0;fontColor=#232F3E;gradientColor=none;fillColor=#8C4FFF;strokeColor=none;html=1;aspect=fixed;shape=mxgraph.aws4.application_load_balancer;" value="" vertex="1">
+          <mxGeometry height="60" width="60" x="33" y="10" as="geometry" />
+        </mxCell>
+        <mxCell id="alb-a-label" parent="sg-alb-a" style="fontFamily=IPAPGothic;text;html=1;fontSize=12;align=center;verticalAlign=middle;fontColor=#232F3E;" value="Application&#xa;Load Balancer" vertex="1">
+          <mxGeometry height="30" width="110" x="8" y="72" as="geometry" />
+        </mxCell>
+        <mxCell id="alb-c" parent="sg-alb-c" style="fontFamily=IPAPGothic;sketch=0;outlineConnect=0;fontColor=#232F3E;gradientColor=none;fillColor=#8C4FFF;strokeColor=none;html=1;aspect=fixed;shape=mxgraph.aws4.application_load_balancer;" value="" vertex="1">
+          <mxGeometry height="60" width="60" x="33" y="10" as="geometry" />
+        </mxCell>
+        <mxCell id="alb-c-label" parent="sg-alb-c" style="fontFamily=IPAPGothic;text;html=1;fontSize=12;align=center;verticalAlign=middle;fontColor=#232F3E;" value="Application&#xa;Load Balancer" vertex="1">
+          <mxGeometry height="30" width="110" x="8" y="72" as="geometry" />
+        </mxCell>
+        <mxCell id="nat-a" parent="subnet-public-a" style="fontFamily=IPAPGothic;sketch=0;outlineConnect=0;fontColor=#232F3E;gradientColor=none;fillColor=#8C4FFF;strokeColor=none;html=1;aspect=fixed;shape=mxgraph.aws4.nat_gateway;" value="" vertex="1">
+          <mxGeometry height="60" width="60" x="40" y="52" as="geometry" />
+        </mxCell>
+        <mxCell id="nat-a-label" parent="subnet-public-a" style="fontFamily=IPAPGothic;text;html=1;fontSize=12;align=center;verticalAlign=middle;fontColor=#232F3E;" value="NAT ゲートウェイ" vertex="1">
+          <mxGeometry height="18" width="120" x="10" y="116" as="geometry" />
+        </mxCell>
+        <mxCell id="app-a" parent="sg-app-a" style="fontFamily=IPAPGothic;sketch=0;outlineConnect=0;fontColor=#232F3E;gradientColor=none;fillColor=#ED7100;strokeColor=none;html=1;aspect=fixed;shape=mxgraph.aws4.ecs_task;" value="" vertex="1">
+          <mxGeometry height="60" width="60" x="72" y="10" as="geometry" />
+        </mxCell>
+        <mxCell id="app-a-label" parent="sg-app-a" style="fontFamily=IPAPGothic;text;html=1;fontSize=12;align=center;verticalAlign=middle;fontColor=#232F3E;" value="ECS タスク&#xa;アプリケーション" vertex="1">
+          <mxGeometry height="36" width="110" x="47" y="74" as="geometry" />
+        </mxCell>
+        <mxCell id="rds-primary" parent="sg-db-a" style="fontFamily=IPAPGothic;sketch=0;outlineConnect=0;fontColor=#232F3E;gradientColor=none;fillColor=#C925D1;strokeColor=none;html=1;aspect=fixed;shape=mxgraph.aws4.rds_instance;" value="" vertex="1">
+          <mxGeometry height="60" width="60" x="150" y="10" as="geometry" />
+        </mxCell>
+        <mxCell id="rds-primary-label" parent="sg-db-a" style="fontFamily=IPAPGothic;text;html=1;fontSize=12;align=right;verticalAlign=middle;fontColor=#232F3E;" value="Amazon RDS&#xa;プライマリ" vertex="1">
+          <mxGeometry height="36" width="110" x="60" y="74" as="geometry" />
+        </mxCell>
+        <mxCell id="nat-c" parent="subnet-public-c" style="fontFamily=IPAPGothic;sketch=0;outlineConnect=0;fontColor=#232F3E;gradientColor=none;fillColor=#8C4FFF;strokeColor=none;html=1;aspect=fixed;shape=mxgraph.aws4.nat_gateway;" value="" vertex="1">
+          <mxGeometry height="60" width="60" x="40" y="52" as="geometry" />
+        </mxCell>
+        <mxCell id="nat-c-label" parent="subnet-public-c" style="fontFamily=IPAPGothic;text;html=1;fontSize=12;align=center;verticalAlign=middle;fontColor=#232F3E;" value="NAT ゲートウェイ" vertex="1">
+          <mxGeometry height="18" width="120" x="10" y="116" as="geometry" />
+        </mxCell>
+        <mxCell id="app-c" parent="sg-app-c" style="fontFamily=IPAPGothic;sketch=0;outlineConnect=0;fontColor=#232F3E;gradientColor=none;fillColor=#ED7100;strokeColor=none;html=1;aspect=fixed;shape=mxgraph.aws4.ecs_task;" value="" vertex="1">
+          <mxGeometry height="60" width="60" x="72" y="10" as="geometry" />
+        </mxCell>
+        <mxCell id="app-c-label" parent="sg-app-c" style="fontFamily=IPAPGothic;text;html=1;fontSize=12;align=center;verticalAlign=middle;fontColor=#232F3E;" value="ECS タスク&#xa;アプリケーション" vertex="1">
+          <mxGeometry height="36" width="110" x="47" y="74" as="geometry" />
+        </mxCell>
+        <mxCell id="rds-standby" parent="sg-db-c" style="fontFamily=IPAPGothic;sketch=0;outlineConnect=0;fontColor=#232F3E;gradientColor=none;fillColor=#C925D1;strokeColor=none;html=1;aspect=fixed;shape=mxgraph.aws4.rds_instance;" value="" vertex="1">
+          <mxGeometry height="60" width="60" x="150" y="10" as="geometry" />
+        </mxCell>
+        <mxCell id="rds-standby-label" parent="sg-db-c" style="fontFamily=IPAPGothic;text;html=1;fontSize=12;align=right;verticalAlign=middle;fontColor=#232F3E;" value="Amazon RDS&#xa;スタンバイ" vertex="1">
+          <mxGeometry height="36" width="110" x="60" y="74" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-users-igw" edge="1" parent="1" source="users" target="igw" style="fontFamily=IPAPGothic;edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#147EBA;strokeWidth=2.5;endArrow=block;endFill=1;fontSize=12;fontStyle=1;fontColor=#147EBA;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" value="HTTPS">
+          <mxGeometry x="-0.3" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-igw-alb-a" edge="1" parent="vpc" source="igw" target="alb-a" style="fontFamily=IPAPGothic;edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#147EBA;strokeWidth=2.5;endArrow=block;endFill=1;fontSize=12;fontStyle=1;fontColor=#147EBA;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;entryX=0;entryY=0.75;" value="TCP 443">
+          <mxGeometry x="-0.06" relative="1" as="geometry"><Array as="points"><mxPoint x="284" y="252" /><mxPoint x="284" y="162" /></Array></mxGeometry>
+        </mxCell>
+        <mxCell id="edge-igw-alb-c" edge="1" parent="vpc" source="igw" target="alb-c" style="fontFamily=IPAPGothic;edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#147EBA;strokeWidth=2.5;endArrow=block;endFill=1;fontSize=12;fontStyle=1;fontColor=#147EBA;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;entryX=0.5;entryY=0;" value="TCP 443">
+          <mxGeometry x="0.13" relative="1" as="geometry"><Array as="points"><mxPoint x="127" y="252" /><mxPoint x="127" y="292" /><mxPoint x="361" y="292" /></Array></mxGeometry>
+        </mxCell>
+        <mxCell id="edge-waf-alb-a" edge="1" parent="region" source="waf" target="alb-a" style="fontFamily=IPAPGothic;edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#687078;strokeWidth=2;dashed=1;dashPattern=7 5;endArrow=block;endFill=1;fontSize=11;fontColor=#687078;labelBackgroundColor=#FFFFFF;labelPosition=right;align=left;spacingLeft=6;exitX=0.5;exitY=1;exitDy=24;exitPerimeter=0;entryX=0.5;entryY=0;" value="関連付け">
+          <mxGeometry x="-0.8" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-waf-alb-c" edge="1" parent="region" source="waf" target="alb-c" style="fontFamily=IPAPGothic;edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#687078;strokeWidth=2;dashed=1;dashPattern=7 5;endArrow=block;endFill=1;fontSize=11;fontColor=#687078;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;entryX=0.75;entryY=0;" value="関連付け">
+          <mxGeometry x="-0.87" relative="1" as="geometry"><Array as="points"><mxPoint x="510" y="58" /><mxPoint x="510" y="435" /><mxPoint x="414" y="435" /></Array></mxGeometry>
+        </mxCell>
+        <mxCell id="edge-alb-app-a" edge="1" parent="az-a" source="alb-a" target="app-a" style="fontFamily=IPAPGothic;edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#147EBA;strokeWidth=2.5;endArrow=block;endFill=1;fontSize=12;fontStyle=1;fontColor=#147EBA;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.75;entryX=0;entryY=0.75;" value="TCP 8080">
+          <mxGeometry x="0.58" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-alb-app-c" edge="1" parent="az-c" source="alb-c" target="app-c" style="fontFamily=IPAPGothic;edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#147EBA;strokeWidth=2.5;endArrow=block;endFill=1;fontSize=12;fontStyle=1;fontColor=#147EBA;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.25;entryX=0;entryY=0.25;" value="TCP 8080">
+          <mxGeometry x="0.58" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-app-a-rds" edge="1" parent="az-a" source="app-a" target="rds-primary" style="fontFamily=IPAPGothic;edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#147EBA;strokeWidth=2.5;endArrow=block;endFill=1;fontSize=12;fontStyle=1;fontColor=#147EBA;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.25;entryX=0;entryY=0.25;" value="TCP 5432">
+          <mxGeometry x="-0.77" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-app-c-rds" edge="1" parent="vpc" source="app-c" target="rds-primary" style="fontFamily=IPAPGothic;edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#147EBA;strokeWidth=2.5;endArrow=block;endFill=1;fontSize=12;fontStyle=1;fontColor=#147EBA;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;entryX=0;entryY=0.75;" value="TCP 5432">
+          <mxGeometry x="-0.87" relative="1" as="geometry"><Array as="points"><mxPoint x="755" y="417" /><mxPoint x="755" y="162" /></Array></mxGeometry>
+        </mxCell>
+        <mxCell id="edge-rds-replication" edge="1" parent="vpc" source="rds-primary" target="rds-standby" style="fontFamily=IPAPGothic;edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#414D5C;strokeWidth=1.5;endArrow=block;endFill=1;fontSize=11;fontColor=#414D5C;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" value="同期レプリケーション">
+          <mxGeometry x="0.1" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-app-a-nat" edge="1" parent="az-a" source="app-a" target="nat-a" style="fontFamily=IPAPGothic;edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#414D5C;strokeWidth=1.5;endArrow=block;endFill=1;fontSize=11;fontColor=#414D5C;labelBackgroundColor=#FFFFFF;exitX=0;exitY=0.25;entryX=1;entryY=0.25;" value="外向き通信">
+          <mxGeometry x="-0.02" relative="1" as="geometry"><Array as="points"><mxPoint x="318" y="97" /><mxPoint x="318" y="55" /><mxPoint x="144" y="55" /><mxPoint x="144" y="97" /></Array></mxGeometry>
+        </mxCell>
+        <mxCell id="edge-app-c-nat" edge="1" parent="az-c" source="app-c" target="nat-c" style="fontFamily=IPAPGothic;edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#414D5C;strokeWidth=1.5;endArrow=block;endFill=1;fontSize=11;fontColor=#414D5C;labelBackgroundColor=#FFFFFF;exitX=0;exitY=0.75;entryX=1;entryY=0.75;" value="外向き通信">
+          <mxGeometry x="-0.86" relative="1" as="geometry"><Array as="points"><mxPoint x="318" y="127" /><mxPoint x="318" y="230" /><mxPoint x="144" y="230" /><mxPoint x="144" y="127" /></Array></mxGeometry>
+        </mxCell>
+        <mxCell id="edge-nat-a-igw" edge="1" parent="vpc" source="nat-a" target="igw" style="fontFamily=IPAPGothic;edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#414D5C;strokeWidth=1.5;endArrow=block;endFill=1;fontSize=11;fontColor=#414D5C;labelBackgroundColor=#FFFFFF;exitX=0;exitY=0.5;entryX=0.75;entryY=0;" value="外向き通信">
+          <mxGeometry x="-0.21" relative="1" as="geometry"><Array as="points"><mxPoint x="15" y="147" /></Array></mxGeometry>
+        </mxCell>
+        <mxCell id="edge-nat-c-igw" edge="1" parent="vpc" source="nat-c" target="igw" style="fontFamily=IPAPGothic;edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#414D5C;strokeWidth=1.5;endArrow=block;endFill=1;fontSize=11;fontColor=#414D5C;labelBackgroundColor=#FFFFFF;exitX=0;exitY=0.5;entryX=0.75;entryY=1;" value="外向き通信">
+          <mxGeometry x="-0.36" relative="1" as="geometry"><Array as="points"><mxPoint x="15" y="417" /></Array></mxGeometry>
+        </mxCell>
+        <mxCell id="note" parent="1" style="fontFamily=IPAPGothic;text;html=1;fontSize=11;align=left;verticalAlign=middle;fontColor=#232F3E;" value="注記: 鍵の印と「サブネット」の表記がある枠はサブネット、赤い枠はセキュリティグループと許可するインバウンド通信。同じ名前の枠と ALB は 1 つのものを AZ ごとに描いた。AWS WAF は関連付けで、通信は経由しない" vertex="1">
+          <mxGeometry height="18" width="1170" x="190" y="841" as="geometry" />
+        </mxCell>
+        <mxCell id="legend" parent="1" style="fontFamily=IPAPGothic;rounded=0;html=1;whiteSpace=wrap;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;fillColor=none;strokeColor=#AAB7B8;strokeWidth=1;verticalAlign=middle;align=left;spacingLeft=10;fontSize=12;fontStyle=1;fontColor=#232F3E;" value="凡例" vertex="1">
+          <mxGeometry height="28" width="1170" x="190" y="864" as="geometry" />
+        </mxCell>
+        <mxCell id="legend-frame-public" parent="legend" style="fontFamily=IPAPGothic;rounded=0;html=1;fillColor=none;strokeColor=#7AA116;" value="" vertex="1">
+          <mxGeometry height="14" width="26" x="55" y="7" as="geometry" />
+        </mxCell>
+        <mxCell id="legend-text-public" parent="legend" style="fontFamily=IPAPGothic;text;html=1;fontSize=11;align=left;verticalAlign=middle;fontColor=#232F3E;" value="パブリックサブネット" vertex="1">
+          <mxGeometry height="20" width="120" x="87" y="4" as="geometry" />
+        </mxCell>
+        <mxCell id="legend-frame-private" parent="legend" style="fontFamily=IPAPGothic;rounded=0;html=1;fillColor=none;strokeColor=#00A4A6;" value="" vertex="1">
+          <mxGeometry height="14" width="26" x="212" y="7" as="geometry" />
+        </mxCell>
+        <mxCell id="legend-text-private" parent="legend" style="fontFamily=IPAPGothic;text;html=1;fontSize=11;align=left;verticalAlign=middle;fontColor=#232F3E;" value="プライベートサブネット" vertex="1">
+          <mxGeometry height="20" width="130" x="244" y="4" as="geometry" />
+        </mxCell>
+        <mxCell id="legend-frame-sg" parent="legend" style="fontFamily=IPAPGothic;rounded=0;html=1;fillColor=none;strokeColor=#DD344C;" value="" vertex="1">
+          <mxGeometry height="14" width="26" x="380" y="7" as="geometry" />
+        </mxCell>
+        <mxCell id="legend-text-sg" parent="legend" style="fontFamily=IPAPGothic;text;html=1;fontSize=11;align=left;verticalAlign=middle;fontColor=#232F3E;" value="通信の許可(セキュリティグループ)" vertex="1">
+          <mxGeometry height="20" width="180" x="412" y="4" as="geometry" />
+        </mxCell>
+        <mxCell id="legend-line-main" parent="legend" style="fontFamily=IPAPGothic;line;html=1;strokeWidth=2.5;strokeColor=#147EBA;" value="" vertex="1">
+          <mxGeometry height="8" width="40" x="600" y="10" as="geometry" />
+        </mxCell>
+        <mxCell id="legend-text-main" parent="legend" style="fontFamily=IPAPGothic;text;html=1;fontSize=11;align=left;verticalAlign=middle;fontColor=#232F3E;" value="利用者から DB までの経路" vertex="1">
+          <mxGeometry height="20" width="140" x="648" y="4" as="geometry" />
+        </mxCell>
+        <mxCell id="legend-line-other" parent="legend" style="fontFamily=IPAPGothic;line;html=1;strokeWidth=1.5;strokeColor=#414D5C;" value="" vertex="1">
+          <mxGeometry height="8" width="40" x="800" y="10" as="geometry" />
+        </mxCell>
+        <mxCell id="legend-text-other" parent="legend" style="fontFamily=IPAPGothic;text;html=1;fontSize=11;align=left;verticalAlign=middle;fontColor=#232F3E;" value="そのほかの通信" vertex="1">
+          <mxGeometry height="20" width="84" x="848" y="4" as="geometry" />
+        </mxCell>
+        <mxCell id="legend-line-assoc" parent="legend" style="fontFamily=IPAPGothic;line;html=1;strokeWidth=2;strokeColor=#687078;dashed=1;dashPattern=7 5;" value="" vertex="1">
+          <mxGeometry height="8" width="40" x="938" y="10" as="geometry" />
+        </mxCell>
+        <mxCell id="legend-text-assoc" parent="legend" style="fontFamily=IPAPGothic;text;html=1;fontSize=11;align=left;verticalAlign=middle;fontColor=#232F3E;" value="設定の関連付け(通信は通らない)" vertex="1">
+          <mxGeometry height="20" width="180" x="986" y="4" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

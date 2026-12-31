@@ -43,13 +43,20 @@ cp -r mamezou-agent-kit/plugins/architecture-diagram ~/.claude/skills/architectu
 
 ## 見本
 
-この Skill を使って描いた図。どれも架空の構成である。`samples/` に、編集元の `.drawio` と PNG がある。
+この Skill を使って描いた図。どれも架空の構成である。`samples/` に、編集元の `.drawio` と PNG がある(施設予約サイトは `.drawio` だけ)。
 
 ### AWS: 受注サイト
 
 ![受注サイトの AWS 構成と AZ 障害時に残る経路](samples/aws-web.png)
 
 読み手は受注サイトの開発・運用の担当者。1 つの AZ が止まっても受注を続けられるかを判断する。
+
+### AWS: 施設予約サイト(3 層構成)
+
+[`samples/aws-3tier-reservation.drawio`](samples/aws-3tier-reservation.drawio) を draw.io で開く。
+構成テンプレート `aws-3tier.drawio` のアプリ層を EC2、DB を RDS for MySQL に替え、ALB のアクセスログを保管する Amazon S3 を足した例である。
+
+読み手は予約サイトの運用とセキュリティの担当者。予約 DB に届く通信が、アプリ層からのものだけかを判断する。
 
 ### Azure: 経費精算システム
 
@@ -65,11 +72,13 @@ cp -r mamezou-agent-kit/plugins/architecture-diagram ~/.claude/skills/architectu
 
 ## 構成テンプレート
 
-`assets/patterns/` に、写して使うテンプレートがある。VPC / VNet、サブネット、可用性ゾーン、ロードバランサー、WAF、DB、キュー、拠点との接続が入っている。
+`assets/patterns/` に、写して使うテンプレートがある。VPC / VNet、サブネット、可用性ゾーン、ロードバランサー、WAF、DB が入っている。
+`aws-3tier.drawio` には層ごとのセキュリティグループ、ほかの 3 つにはキューと拠点との接続もある。
 枠と中身は draw.io の親子関係にしてあり、枠を動かすと中のアイコンと線も動く。
 
 | ファイル | 判断できること |
 |---|---|
+| `aws-3tier.drawio` | AWS 3 層構成(ALB・ECS/EC2・RDS)で、層の間の通信をどこまで許可しているか |
 | `aws-multi-az.drawio` | AWS で 1 つの AZ が止まっても処理が続くか |
 | `azure-zone-redundant.drawio` | Azure で 1 つのゾーンが止まっても処理が続くか |
 | `hybrid-expressroute-vpn.drawio` | ExpressRoute が止まったとき、サイト間 VPN に移れるか |
@@ -77,13 +86,42 @@ cp -r mamezou-agent-kit/plugins/architecture-diagram ~/.claude/skills/architectu
 選び方、配置・凡例・命名の規約、要素の差し替え方は `references/patterns.md` にある。
 PNG は同梱していない。draw.io で開くか、`scripts/export-png.sh` で書き出す。
 
+### AWS 3 層構成テンプレートの使い方
+
+1. テンプレートを写す。
+
+   ```sh
+   cp plugins/architecture-diagram/assets/patterns/aws-3tier.drawio aws-myapp.drawio
+   ```
+
+2. draw.io で開き、タイトル、CIDR、AZ 名を実際の値に替える。実構成にない要素(AWS WAF、NAT ゲートウェイなど)は、つながる線と、使わなくなった凡例・注記ごと消す。
+3. アプリ層が EC2 なら、`app-a` と `app-c` の style の `mxgraph.aws4.ecs_task` を `mxgraph.aws4.instance2` に替え、ラベルも直す。
+4. 赤い枠(セキュリティグループ)の名称、送信元、ポートを実際の設定に替え、線のラベルのポートも同じ値にする。同じ名前の枠と線は AZ ごとにあるので、両方を直す。
+   ALB は 1 つだが、枠が AZ をまたがないように、パブリックサブネットごとに描いてある。AWS WAF の関連付けの破線も両方の ALB へ引いてある。
+   鍵の印が付き、名称に「サブネット」とある緑と青緑の枠はサブネットである。赤い枠には印がない。
+5. 検査する。必要な要素と、ALB → アプリ層 → RDS の線の不足を報告する。
+
+   ```sh
+   python3 plugins/architecture-diagram/scripts/check-drawio.py --profile aws-3tier aws-myapp.drawio
+   ```
+
+6. PNG を書き出し、文字や線の重なりを目で確認する。
+
+   ```sh
+   bash plugins/architecture-diagram/scripts/export-png.sh aws-myapp.drawio
+   ```
+
+エージェントに頼むときは「AWS 3 層構成のテンプレートで、このシステムの構成図を描いて」のように依頼する。
+
+### 図の検査
+
 描いた図は次のコマンドで検査できる。`python3` の標準ライブラリだけで動き、ネットワークへは接続しない。
 
 ```sh
 python3 plugins/architecture-diagram/scripts/check-drawio.py --profile aws <図の .drawio>
 ```
 
-XML の破損、id の参照切れ、フォント指定の漏れ、凡例にない線種、枠の中にあるのに枠の子になっていない要素を報告する。`--profile`(`aws`、`azure`、`hybrid`)を付けると、上に挙げた要素の不足も報告する。
+XML の破損、id の参照切れ、フォント指定の漏れ、凡例にない線種、枠の中にあるのに枠の子になっていない要素を報告する。`--profile`(`aws`、`aws-3tier`、`azure`、`hybrid`)を付けると、構成に必要な要素の不足も報告する。
 文字や線の重なりは検査できないため、PNG を目で確認する。
 
 テンプレートと検査スクリプトのテストは、リポジトリの直下で `python3 -m pytest tests/test_architecture_diagram_patterns.py` を実行する。
@@ -92,7 +130,7 @@ XML の破損、id の参照切れ、フォント指定の漏れ、凡例にな�
 
 | パス | 内容 |
 |---|---|
-| `assets/patterns/` | 構成テンプレート(AWS、Azure、ハイブリッド) |
+| `assets/patterns/` | 構成テンプレート(AWS 3 層、AWS マルチ AZ、Azure、ハイブリッド) |
 | `references/patterns.md` | 構成テンプレートの選択基準、配置・凡例・命名の規約、セキュリティと可用性の観点、差し替え方 |
 | `scripts/check-drawio.py` | 図の XML、参照、フォント、凡例、必要な要素を検査する |
 | `SKILL.md` | 手順、原則、AI っぽい図の癖と直し方、AI に描かせる指示の型、確認項目 |
@@ -109,7 +147,7 @@ XML の破損、id の参照切れ、フォント指定の漏れ、凡例にな�
 | `assets/template-aws.drawio` | AWS 図のテンプレート。style 文字列を写す元 |
 | `assets/template-azure.drawio` | Azure 図のテンプレート。style 文字列を写す元 |
 | `assets/template-onprem.drawio` | オンプレミス図のテンプレート。style 文字列を写す元 |
-| `samples/` | 見本の図(AWS、Azure、オンプレミス)。編集元の `.drawio` と、書き出した PNG |
+| `samples/` | 見本の図(AWS、Azure、オンプレミス)。編集元の `.drawio` と、書き出した PNG(`aws-3tier-reservation` は `.drawio` だけ) |
 
 ## PNG 書き出しに必要なもの
 

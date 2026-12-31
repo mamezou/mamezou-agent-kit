@@ -24,6 +24,7 @@ description: クラウドとオンプレミス(事務所・自宅)の構成図�
 
 | 判断したいこと | テンプレート(`${CLAUDE_SKILL_DIR}/assets/patterns/`) |
 |---|---|
+| AWS 3 層構成(ALB・ECS/EC2・RDS)で、層の間の通信をどこまで許可しているか | `aws-3tier.drawio` |
 | AWS で 1 つの AZ が止まっても処理が続くか | `aws-multi-az.drawio` |
 | Azure で 1 つのゾーンが止まっても処理が続くか | `azure-zone-redundant.drawio` |
 | オンプレミスとの回線が止まったとき、どの経路に移るか(ExpressRoute と VPN) | `hybrid-expressroute-vpn.drawio` |
@@ -32,7 +33,7 @@ description: クラウドとオンプレミス(事務所・自宅)の構成図�
 ## 配置・凡例・命名の規約
 
 - **可用性ゾーン**: AWS は AZ 枠の中にサブネット。Azure はサブネットがゾーンをまたぐためサブネットの中にゾーン枠。
-- **ロードバランサー**: AWS は VPC 内・AZ 枠外に1つ。Azure Application Gateway は専用サブネット内。
+- **ロードバランサー**: AWS は VPC 内・AZ 枠外に1つ（SG 枠を描く図は public サブネットごと）。Azure Application Gateway は専用サブネット内。
 - **親子関係**: 枠内要素は `parent` を枠 id にし相対座標で書く。
 - **WAF**: 通信経路に挟まず VPC/VNet 外へ置き関連付け先へ破線（凡例に「通信は通らない」）。
 - **DB・キュー**: マネージドサービスは VPC/VNet 外、RDS/Aurora は DB サブネット内。閉域接続は AWS VPC エンドポイント / Azure Private Endpoint をサブネット内へ明示し注記で省略しない。
