@@ -28,7 +28,11 @@ description: クラウドとオンプレミス(事務所・自宅)の構成図�
 | AWS で 1 つの AZ が止まっても処理が続くか | `aws-multi-az.drawio` |
 | Azure で 1 つのゾーンが止まっても処理が続くか | `azure-zone-redundant.drawio` |
 | オンプレミスとの回線が止まったとき、どの経路に移るか(ExpressRoute と VPN) | `hybrid-expressroute-vpn.drawio` |
+| Azure ハブ&スポークで、公開入口・外向き・管理の通信がどこを通るか | `azure-hub-spoke.drawio` |
+| オンプレミスと Azure の間で、ID 連携・DNS・バックアップがどの経路を通るか | `hybrid-onprem-azure.drawio` |
 | 上記以外・オンプレミス単体 | 下の「参照」の `template-*.drawio` から組み立てる（AWS ハイブリッドは `aws-multi-az.drawio` 起点） |
+
+`azure-hub-spoke.drawio` と `hybrid-onprem-azure.drawio` は、使う前に `${CLAUDE_SKILL_DIR}/references/azure-topology-guide.md`(選定基準・差し替え・経路の読み方)を読む。記入例は `${CLAUDE_SKILL_DIR}/samples/azure-hub-spoke-ec.drawio` と `${CLAUDE_SKILL_DIR}/samples/hybrid-onprem-azure-factory.drawio`。
 
 ## 配置・凡例・命名の規約
 
