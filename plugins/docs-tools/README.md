@@ -1,6 +1,6 @@
 # docs-tools
 
-日本語で業務文書・設計書・運用資料を作成・検査するためのエージェント 2 本と Skill 19 本。
+日本語で業務文書・設計書・運用資料を作成・検査するためのエージェント 2 本と Skill 20 本。
 調査とレビューを読み取り専用のサブエージェントへ分担し、送付文面や設計資料はテンプレートとオフライン動作の機械検査スクリプト（Bash および Python 3 標準ライブラリ）で品質をそろえる。
 
 ## 使い方
@@ -34,6 +34,7 @@ cp -r mamezou-agent-kit/plugins/docs-tools/skills/draft-precheck .github/skills/
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/plan-visual-page .github/skills/
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/adr-writer .github/skills/
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/write-postmortem .github/skills/
+cp -r mamezou-agent-kit/plugins/docs-tools/skills/incident-report-writer .github/skills/
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/runbook-writer .github/skills/
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/threat-model-writer .github/skills/
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/nfr-writer .github/skills/
@@ -89,6 +90,11 @@ cp -r mamezou-agent-kit/plugins/docs-tools/skills/system-test-plan .github/skill
 | `skills/write-postmortem/templates/postmortem.md` | 障害報告書テンプレート（必須6章と記入指針） |
 | `skills/write-postmortem/samples/postmortem-sample.md` | 架空の予約サイト障害を題材にした完成サンプル |
 | `skills/write-postmortem/scripts/postmortem-check.py` | 必須6章・時刻形式と順序・担当と期限・個人攻撃表現・未記入印・説明引用残りの機械検査 |
+| `skills/incident-report-writer/SKILL.md` | 障害対応メモから社内向けポストモーテムと顧客向け障害報告書を作り分ける手順 |
+| `skills/incident-report-writer/templates/*.md` | 記入テンプレート 2 本（社内向け `internal-postmortem.md`・顧客向け `customer-report.md`、必須7章） |
+| `skills/incident-report-writer/samples/*.md` | 架空の勤怠管理サービス障害の入力メモ `incident-memo.md` と、そこから作った社内向け・顧客向けの完成サンプル |
+| `skills/incident-report-writer/references/*.md` | 聞き取り項目と書き分け例 `writing-guide.md`、検査仕様と配置 `checker-and-details.md` |
+| `skills/incident-report-writer/scripts/incident-report-check.py` | 必須項目の欠落・時系列の逆転・復旧時間の不一致・未確定原因の断定・2文書間の食い違いの機械検査 |
 | `skills/runbook-writer/SKILL.md` | 障害対応・オンコール・エスカレーション用の運用 Runbook（必須9章）を統一形式で整備する手順 |
 | `skills/runbook-writer/templates/runbook.md` | 運用 Runbook テンプレート（運用の前提表と必須9章） |
 | `skills/runbook-writer/samples/runbook-sample.md` | 架空の予約サイト本番運用を題材にした完成サンプル |
@@ -127,6 +133,7 @@ cp -r mamezou-agent-kit/plugins/docs-tools/skills/system-test-plan .github/skill
 | `tests/test_outline_check.py` | `outline-check.py` の pytest 回帰テスト（`python3 -m pytest plugins/docs-tools/tests`、以下同様） |
 | `tests/test_adr_check.py` | `adr-check.py` と ADR サンプル・テンプレートの pytest 回帰テスト |
 | `tests/test_postmortem_check.py` | `postmortem-check.py` の pytest 回帰テスト |
+| `tests/test_incident_report_check.py` | `incident-report-check.py` の pytest 回帰テスト |
 | `tests/test_runbook_check.py` | `runbook-check.py` の pytest 回帰テスト |
 | `tests/test_threat_model_check.py` | `threat-model-check.py` の pytest 回帰テスト |
 | `tests/test_nfr_check.py` | `nfr-check.py` の pytest 回帰テスト |
@@ -307,6 +314,18 @@ python3 plugins/docs-tools/skills/write-postmortem/scripts/postmortem-check.py \
   plugins/docs-tools/skills/write-postmortem/samples/postmortem-sample.md
 python3 plugins/docs-tools/skills/write-postmortem/scripts/postmortem-check.py \
   plugins/docs-tools/tests/fixtures/postmortem-bad.md
+```
+
+## 社内向け・顧客向け障害報告書の作成と検査 (incident-report-writer)
+
+障害対応のメモや時系列ログから、社内向けポストモーテムと顧客向け障害報告書を作り分ける（Claude Code: `/docs-tools:incident-report-writer`、社内の振り返りだけなら `write-postmortem` を使用）。原因が調査中の段階の報告書も扱う。2 つの文書を一緒に渡すと、日時・復旧時間・原因の状況の食い違いも検査する。事実の正しさと、顧客向けに社内の情報が残っていないかは人が確認する。
+
+```sh
+python3 plugins/docs-tools/skills/incident-report-writer/scripts/incident-report-check.py \
+  plugins/docs-tools/skills/incident-report-writer/samples/internal-postmortem-sample.md \
+  plugins/docs-tools/skills/incident-report-writer/samples/customer-report-sample.md
+python3 plugins/docs-tools/skills/incident-report-writer/scripts/incident-report-check.py \
+  plugins/docs-tools/tests/fixtures/incident-report-bad.md
 ```
 
 ## ライセンス
