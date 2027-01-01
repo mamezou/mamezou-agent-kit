@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """draw.io の図を、書き出しの前に検査する。標準ライブラリだけで動き、ネットワークへは接続しない。
 
-使い方: check-drawio.py [--profile aws|azure|hybrid] <図.drawio> [<図.drawio> ...]
+使い方: check-drawio.py [--profile aws|aws-3tier|azure|hybrid] <図.drawio> [<図.drawio> ...]
 
 検査すること:
 - XML として読め、圧縮保存されていない
@@ -12,7 +12,9 @@
 - 枠を入れ子にした図では、枠(container=1)の中に描いた要素の parent が、その枠になっている。
   すべての要素が parent="1" の図では検査しない
 - --profile を付けると、構成に必要な要素(ネットワーク、サブネット、可用性ゾーン、LB、WAF、DB、
-  キュー、接続手段。hybrid はオンプレミスの枠も)がそろっている
+  キュー、接続手段。hybrid はオンプレミスの枠も)がそろっている。
+  aws-3tier では、VPC、パブリックとプライベートのサブネット、可用性ゾーン、ALB、アプリ層(ECS か EC2)、
+  RDS、セキュリティグループと、ALB → アプリ層 → RDS の線を確かめる
 
 検査できないこと: 文字や線の重なり、アイコンの描画、配置の正しさ。PNG を書き出して目で確認する。
 
@@ -40,6 +42,22 @@ AWS = {
         "style",
         r"mxgraph\.aws4\.(vpn_gateway|vpn_connection|site_to_site_vpn|direct_connect|transit_gateway);", 1),
 }
+# サブネットの種類は、AWS 公式のグループ色(パブリック #7AA116、プライベート #00A4A6)で見分ける
+AWS_3TIER = {
+    "VPC": AWS["VPC"],
+    "パブリックサブネット": (
+        "style", r"(?=.*grIcon=mxgraph\.aws4\.group_security_group;)(?=.*strokeColor=#7AA116;)", 2),
+    "プライベートサブネット": (
+        "style", r"(?=.*grIcon=mxgraph\.aws4\.group_security_group;)(?=.*strokeColor=#00A4A6;)", 2),
+    "可用性ゾーン": AWS["可用性ゾーン"],
+    "ALB": ("style", r"mxgraph\.aws4\.(application_load_balancer|elastic_load_balancing);", 1),
+    "アプリ層": (
+        "style", r"mxgraph\.aws4\.(ecs|ecs_service|ecs_task|fargate|ec2|instance2|auto_scaling2);", 1),
+    "RDS": ("style", r"mxgraph\.aws4\.(rds|rds_instance|aurora|aurora_instance);", 1),
+    "セキュリティグループ": ("value", r"(?i)^(sg-|セキュリティグループ|security group)", 3),
+}
+# aws-3tier で必要な線の (始点, 終点)
+AWS_3TIER_LINKS = (("ALB", "アプリ層"), ("アプリ層", "RDS"))
 AZURE = {
     "VNet": ("style", r"azure2/networking/Virtual_Networks\.svg", 1),
     "サブネット": ("value", r"サブネット|Subnet", 2),
@@ -129,22 +147,42 @@ def wrong_parents(cells):
     return problems
 
 
+def matching(cells, attribute, pattern):
+    """属性が正規表現に当たる図形を返す。"""
+    return [
+        cell for cell in cells
+        if cell.get("vertex") == "1" and re.search(pattern, cell.get(attribute, ""))
+    ]
+
+
 def missing_elements(cells, elements):
     """足りない要素の名前と個数を返す。"""
     missing = []
     for name, (attribute, pattern, minimum) in elements.items():
-        count = sum(
-            1 for cell in cells
-            if cell.get("vertex") == "1" and re.search(pattern, cell.get(attribute, ""))
-        )
+        count = len(matching(cells, attribute, pattern))
         if count < minimum:
             missing.append(f"{name}が足りない(必要 {minimum}、図にある数 {count})")
     return missing
 
 
+def missing_links(cells, elements, links):
+    """要素の間に必要な線のうち、1 本もないものを返す。"""
+    ids = {
+        name: {cell.get("id") for cell in matching(cells, attribute, pattern)}
+        for name, (attribute, pattern, _) in elements.items()
+    }
+    edges = [(cell.get("source"), cell.get("target")) for cell in cells if cell.get("edge") == "1"]
+    return [
+        f"{start}から{goal}への線がない" for start, goal in links
+        if not any(source in ids[start] and target in ids[goal] for source, target in edges)
+    ]
+
+
 def check_profile(cells, profile):
     if profile == "aws":
         return missing_elements(cells, AWS)
+    if profile == "aws-3tier":
+        return missing_elements(cells, AWS_3TIER) + missing_links(cells, AWS_3TIER, AWS_3TIER_LINKS)
     if profile == "azure":
         return missing_elements(cells, AZURE)
     # hybrid のクラウド側は AWS と Azure のどちらでもよい。不足の少ないほうとして報告する
@@ -223,7 +261,7 @@ def check_file(path, profile=None):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="draw.io の図を書き出しの前に検査する")
-    parser.add_argument("--profile", choices=("aws", "azure", "hybrid"), help="必要な要素も検査する")
+    parser.add_argument("--profile", choices=("aws", "aws-3tier", "azure", "hybrid"), help="必要な要素も検査する")
     parser.add_argument("files", nargs="+", metavar="図.drawio")
     args = parser.parse_args(argv)
     failed = False

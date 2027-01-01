@@ -26,7 +26,7 @@
 - アイコンとラベルは同じ枠の子にする。枠の線の上に置くゲートウェイは、その枠の子にして負の座標で書く(幅60なら左の線の上は `x="-30"`)
 - 線の `parent` は、両端に共通する最も内側の枠のidにする。経由点の座標もその枠の左上が基準になる
 - 親は子より先に書く
-- `assets/patterns/` の図はこの形で書いてある。`assets/template-*.drawio` と `samples/` は、すべて `parent="1"` で絶対座標のままなので、
+- `assets/patterns/` の図と `samples/aws-3tier-reservation.drawio` はこの形で書いてある。`assets/template-*.drawio` とほかの `samples/` は、すべて `parent="1"` で絶対座標のままなので、
   要素を写すときは座標を枠からの値に直す
 
 ## 線の接続点
