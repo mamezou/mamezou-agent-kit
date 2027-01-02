@@ -43,7 +43,7 @@ cp -r mamezou-agent-kit/plugins/architecture-diagram ~/.claude/skills/architectu
 
 ## 見本
 
-この Skill を使って描いた図。どれも架空の構成である。`samples/` に、編集元の `.drawio` と PNG がある(施設予約サイトは `.drawio` だけ)。
+この Skill を使って描いた図。どれも架空の構成である。`samples/` に、編集元の `.drawio` と PNG がある(施設予約サイト、EC サイト、生産管理は `.drawio` だけ)。
 
 ### AWS: 受注サイト
 
@@ -64,6 +64,22 @@ cp -r mamezou-agent-kit/plugins/architecture-diagram ~/.claude/skills/architectu
 
 読み手は情報システムの担当者。社外から入る経路が、事務所のサイト間 VPN と管理者の Azure Bastion の 2 つだけかを判断する。
 
+### Azure: EC サイト(ハブ&スポーク構成)
+
+[`samples/azure-hub-spoke-ec.drawio`](samples/azure-hub-spoke-ec.drawio) を draw.io で開く。
+構成テンプレート `azure-hub-spoke.drawio` に、架空の会社「あおば雑貨」の要件を記入した例である。
+
+読み手は EC サイトの運用とセキュリティの担当者。外向き通信が Azure Firewall だけから出るかを判断する。
+
+### ハイブリッド: 生産管理(オンプレミス連携構成)
+
+[`samples/hybrid-onprem-azure-factory.drawio`](samples/hybrid-onprem-azure-factory.drawio) を draw.io で開く。
+構成テンプレート `hybrid-onprem-azure.drawio` に、架空の会社「みなと精機」の要件を記入した例である。
+
+読み手は情報システムの担当者。拠点との回線が止まったときに、どの業務が続くかを判断する。
+
+2 つの見本の要件と、図での書き方の対応は [`references/azure-topology-guide.md`](references/azure-topology-guide.md) にある。
+
 ### オンプレミス: 小さな事務所のネットワーク
 
 ![事務所ネットワークの構成と、来客用 Wi-Fi から業務 PC・NAS への遮断](samples/onprem-office.png)
@@ -72,8 +88,8 @@ cp -r mamezou-agent-kit/plugins/architecture-diagram ~/.claude/skills/architectu
 
 ## 構成テンプレート
 
-`assets/patterns/` に、写して使うテンプレートがある。VPC / VNet、サブネット、可用性ゾーン、ロードバランサー、WAF、DB が入っている。
-`aws-3tier.drawio` には層ごとのセキュリティグループ、ほかの 3 つにはキューと拠点との接続もある。
+`assets/patterns/` に、写して使うテンプレートがある。どれにも VPC / VNet とサブネットの枠、通信の線、凡例が入っている。
+ほかに入っている要素は `references/patterns.md` の「選択基準」にある。
 枠と中身は draw.io の親子関係にしてあり、枠を動かすと中のアイコンと線も動く。
 
 | ファイル | 判断できること |
@@ -82,6 +98,8 @@ cp -r mamezou-agent-kit/plugins/architecture-diagram ~/.claude/skills/architectu
 | `aws-multi-az.drawio` | AWS で 1 つの AZ が止まっても処理が続くか |
 | `azure-zone-redundant.drawio` | Azure で 1 つのゾーンが止まっても処理が続くか |
 | `hybrid-expressroute-vpn.drawio` | ExpressRoute が止まったとき、サイト間 VPN に移れるか |
+| `azure-hub-spoke.drawio` | Azure ハブ&スポーク構成で、公開入口・外向き・管理の通信がどこを通るか |
+| `hybrid-onprem-azure.drawio` | オンプレミスと Azure の間で、ID 連携・DNS・バックアップがどの経路を通るか |
 
 選び方、配置・凡例・命名の規約、要素の差し替え方は `references/patterns.md` にある。
 PNG は同梱していない。draw.io で開くか、`scripts/export-png.sh` で書き出す。
@@ -113,6 +131,18 @@ PNG は同梱していない。draw.io で開くか、`scripts/export-png.sh` �
 
 エージェントに頼むときは「AWS 3 層構成のテンプレートで、このシステムの構成図を描いて」のように依頼する。
 
+### Azure ハブ&スポーク・オンプレミス連携テンプレートの使い方
+
+[`references/azure-topology-guide.md`](references/azure-topology-guide.md) に、2 つの構成の選び方、要件別の差し替え、通信経路の読み方、セキュリティと可用性の確認項目がある。
+写して値を替えたら、次のように検査する。
+
+```sh
+cp plugins/architecture-diagram/assets/patterns/azure-hub-spoke.drawio azure-myapp.drawio
+python3 plugins/architecture-diagram/scripts/check-drawio.py --profile azure-hub-spoke azure-myapp.drawio
+```
+
+オンプレミス連携では、`hybrid-onprem-azure.drawio` と `--profile hybrid-onprem-azure` を使う。
+
 ### 図の検査
 
 描いた図は次のコマンドで検査できる。`python3` の標準ライブラリだけで動き、ネットワークへは接続しない。
@@ -121,7 +151,7 @@ PNG は同梱していない。draw.io で開くか、`scripts/export-png.sh` �
 python3 plugins/architecture-diagram/scripts/check-drawio.py --profile aws <図の .drawio>
 ```
 
-XML の破損、id の参照切れ、フォント指定の漏れ、凡例にない線種、枠の中にあるのに枠の子になっていない要素を報告する。`--profile`(`aws`、`aws-3tier`、`azure`、`hybrid`)を付けると、構成に必要な要素の不足も報告する。
+XML の破損、id の参照切れ、フォント指定の漏れ、凡例にない線種、枠の中にあるのに枠の子になっていない要素を報告する。`--profile`(`aws`、`aws-3tier`、`azure`、`azure-hub-spoke`、`hybrid`、`hybrid-onprem-azure`)を付けると、構成に必要な要素の不足も報告する。
 文字や線の重なりは検査できないため、PNG を目で確認する。
 
 テンプレートと検査スクリプトのテストは、リポジトリの直下で `python3 -m pytest tests/test_architecture_diagram_patterns.py` を実行する。
@@ -130,7 +160,8 @@ XML の破損、id の参照切れ、フォント指定の漏れ、凡例にな�
 
 | パス | 内容 |
 |---|---|
-| `assets/patterns/` | 構成テンプレート(AWS 3 層、AWS マルチ AZ、Azure、ハイブリッド) |
+| `assets/patterns/` | 構成テンプレート(AWS 3 層、AWS マルチ AZ、Azure ゾーン冗長、Azure ハブ&スポーク、ハイブリッド 2 種) |
+| `references/azure-topology-guide.md` | Azure ハブ&スポーク構成とオンプレミス連携構成の選び方、差し替え、通信経路の読み方、確認項目、見本の要件 |
 | `references/patterns.md` | 構成テンプレートの選択基準、配置・凡例・命名の規約、セキュリティと可用性の観点、差し替え方 |
 | `scripts/check-drawio.py` | 図の XML、参照、フォント、凡例、必要な要素を検査する |
 | `SKILL.md` | 手順、原則、AI っぽい図の癖と直し方、AI に描かせる指示の型、確認項目 |
@@ -147,7 +178,7 @@ XML の破損、id の参照切れ、フォント指定の漏れ、凡例にな�
 | `assets/template-aws.drawio` | AWS 図のテンプレート。style 文字列を写す元 |
 | `assets/template-azure.drawio` | Azure 図のテンプレート。style 文字列を写す元 |
 | `assets/template-onprem.drawio` | オンプレミス図のテンプレート。style 文字列を写す元 |
-| `samples/` | 見本の図(AWS、Azure、オンプレミス)。編集元の `.drawio` と、書き出した PNG(`aws-3tier-reservation` は `.drawio` だけ) |
+| `samples/` | 見本の図(AWS、Azure、ハイブリッド、オンプレミス)。編集元の `.drawio` と、書き出した PNG(`aws-3tier-reservation`、`azure-hub-spoke-ec`、`hybrid-onprem-azure-factory` は `.drawio` だけ) |
 
 ## PNG 書き出しに必要なもの
 

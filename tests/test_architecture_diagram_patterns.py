@@ -7,6 +7,7 @@
 from itertools import combinations
 from pathlib import Path
 import importlib.util
+import ipaddress
 import re
 import xml.etree.ElementTree as ET
 
@@ -22,12 +23,63 @@ PROFILES = {
     "aws-multi-az.drawio": "aws",
     "azure-zone-redundant.drawio": "azure",
     "hybrid-expressroute-vpn.drawio": "hybrid",
+    "azure-hub-spoke.drawio": "azure-hub-spoke",
+    "hybrid-onprem-azure.drawio": "hybrid-onprem-azure",
 }
 
 # aws-3tier.drawio から作った見本。テンプレートと同じ配置の規約で検査する(PATTERNS からの相対パス)
 SAMPLE_3TIER = "../../samples/aws-3tier-reservation.drawio"
 THREE_TIER = ["aws-3tier.drawio", SAMPLE_3TIER]
-LAYOUTS = [*PROFILES, SAMPLE_3TIER]
+
+# Azure の 2 構成のテンプレートと、それぞれに架空の会社の要件を記入した見本
+SAMPLE_HUB = "../../samples/azure-hub-spoke-ec.drawio"
+SAMPLE_ONPREM = "../../samples/hybrid-onprem-azure-factory.drawio"
+HUB_SPOKE = ["azure-hub-spoke.drawio", SAMPLE_HUB]
+ONPREM_AZURE = ["hybrid-onprem-azure.drawio", SAMPLE_ONPREM]
+LAYOUTS = [*PROFILES, SAMPLE_3TIER, SAMPLE_HUB, SAMPLE_ONPREM]
+
+INSIDE_HUB = {
+    "subscription": ["rg-hub", "rg-spoke-1", "rg-spoke-2", "log-analytics", "monitor"],
+    "rg-hub": ["vnet-hub", "waf-policy"],
+    "rg-spoke-1": ["vnet-spoke-1", "paas-spoke-1"],
+    "rg-spoke-2": ["vnet-spoke-2"],
+    "paas-spoke-1": ["app-service", "sql-database"],
+    "vnet-hub": ["subnet-appgw", "subnet-firewall", "subnet-bastion"],
+    "vnet-spoke-1": ["subnet-pe", "subnet-integration"],
+    "vnet-spoke-2": ["subnet-batch"],
+    "subnet-appgw": ["app-gateway"],
+    "subnet-firewall": ["firewall"],
+    "subnet-bastion": ["bastion"],
+    "subnet-pe": ["pe-web", "pe-sql"],
+    "subnet-batch": ["vm-batch"],
+}
+INSIDE_ONPREM = {
+    "onprem": ["segment-server", "segment-client", "core-switch", "router-er", "router-vpn"],
+    "segment-server": ["entra-connect", "dc-onprem", "file-server"],
+    "segment-client": ["client-pc"],
+    "subscription": ["vnet", "dns-zone", "backup-vault"],
+    "vnet": ["subnet-gateway", "subnet-dns", "subnet-identity", "subnet-app", "subnet-pe"],
+    "subnet-gateway": ["gw-er", "gw-vpn"],
+    "subnet-dns": ["dns-resolver"],
+    "subnet-identity": ["dc-azure"],
+    "subnet-app": ["vm-app"],
+    "subnet-pe": ["pe-backup"],
+}
+PAAS_HUB = ["waf-policy", "app-service", "sql-database", "log-analytics", "monitor"]
+OUTSIDE_HUB = {
+    "subscription": ["users", "external-api", "admin"],
+    "rg-hub": ["rg-spoke-1", "rg-spoke-2", "log-analytics", "monitor"],
+    "rg-spoke-1": ["rg-spoke-2", "waf-policy", "log-analytics", "monitor"],
+    "rg-spoke-2": ["log-analytics", "monitor"],
+    "vnet-hub": ["vnet-spoke-1", "vnet-spoke-2", *PAAS_HUB],
+    "vnet-spoke-1": ["vnet-spoke-2", *PAAS_HUB],
+    "vnet-spoke-2": PAAS_HUB,
+}
+OUTSIDE_ONPREM = {
+    "subscription": ["onprem", "er-circuit", "entra-id"],
+    "onprem": ["er-circuit", "entra-id"],
+    "vnet": ["dns-zone", "backup-vault"],
+}
 
 INSIDE_3TIER = {
     "aws-cloud": ["region"],
@@ -56,6 +108,8 @@ OUTSIDE_3TIER = {
 
 # 外側の枠 → 直接の子で、枠の中に収まる要素
 INSIDE = {
+    **{name: INSIDE_HUB for name in HUB_SPOKE},
+    **{name: INSIDE_ONPREM for name in ONPREM_AZURE},
     "aws-3tier.drawio": INSIDE_3TIER,
     SAMPLE_3TIER: {**INSIDE_3TIER, "region": ["vpc", "waf", "s3-logs"]},
     "aws-multi-az.drawio": {
@@ -98,6 +152,8 @@ INSIDE = {
 
 # 枠と、その枠にかかってはならない要素
 OUTSIDE = {
+    **{name: OUTSIDE_HUB for name in HUB_SPOKE},
+    **{name: OUTSIDE_ONPREM for name in ONPREM_AZURE},
     "aws-3tier.drawio": OUTSIDE_3TIER,
     SAMPLE_3TIER: {**OUTSIDE_3TIER, "vpc": ["waf", "s3-logs"]},
     "aws-multi-az.drawio": {
@@ -335,6 +391,7 @@ def test_aws_queue_is_reached_only_through_vpc_endpoints():
         ("aws-multi-az.drawio", "waf", ["alb"]),
         ("azure-zone-redundant.drawio", "waf-policy", ["app-gateway"]),
         ("hybrid-expressroute-vpn.drawio", "waf-policy", ["app-gateway"]),
+        *((name, "waf-policy", ["app-gateway"]) for name in HUB_SPOKE),
     ],
 )
 def test_waf_is_association_not_traffic(name, waf, targets):
@@ -417,6 +474,194 @@ def test_path_survives_failure(name, down, start, goal):
     assert goal in reached
 
 
+# ---- Azure ハブ&スポーク構成とオンプレミス連携構成 ----
+
+
+def links_of(cells):
+    return {(e.get("source"), e.get("target")) for e in edges_of(cells).values()}
+
+
+def reachable(links, start, down=frozenset()):
+    reached, queue = {start}, [start]
+    while queue:
+        here = queue.pop()
+        for source, target in links:
+            if source == here and target not in reached | set(down):
+                reached.add(target)
+                queue.append(target)
+    return reached
+
+
+def networks_of(cells, prefixes):
+    """枠のラベルにある CIDR を返す。範囲の書き方が正しくなければ ValueError になる。"""
+    return {
+        i: ipaddress.ip_network(re.search(r"\d+\.\d+\.\d+\.\d+/\d+", c.get("value")).group())
+        for i, c in cells.items() if i.startswith(prefixes) and not i.endswith("-icon")
+    }
+
+
+@pytest.mark.parametrize(
+    "name, profile", [(SAMPLE_HUB, "azure-hub-spoke"), (SAMPLE_ONPREM, "hybrid-onprem-azure")])
+def test_azure_samples_pass_checker(name, profile):
+    assert checker.check_file(PATTERNS / name, profile) == []
+
+
+@pytest.mark.parametrize("name, template", [(s, t) for t, s in (HUB_SPOKE, ONPREM_AZURE)])
+def test_azure_samples_are_filled_in(name, template):
+    """未記入の印がなく、テンプレートの例の CIDR が残っていない。"""
+    sample, base = cells_of(name), cells_of(template)
+    text = "\n".join(c.get("value", "") for c in sample.values())
+    assert not re.search(r"(?i)TODO|TBD|FIXME|XXX|<[^>]+>|\{\{|未定|未記入|要記入|〇〇|○○", text)
+    cidr = re.compile(r"\d+\.\d+\.\d+\.\d+/\d+")
+    used = set(cidr.findall(text)) - {"0.0.0.0/0"}
+    assert used and not used & {c for cell in base.values() for c in cidr.findall(cell.get("value", ""))}
+    assert set(base) == set(sample)
+
+
+@pytest.mark.parametrize("name", [*HUB_SPOKE, *ONPREM_AZURE])
+def test_azure_cidrs_are_nested_and_disjoint(name):
+    cells = cells_of(name)
+    networks = networks_of(cells, ("vnet", "onprem", "subnet-", "segment-"))
+    for cell_id, network in networks.items():
+        parent = cells[cell_id].get("parent")
+        if parent in networks:
+            assert network.subnet_of(networks[parent]), f"{cell_id} が {parent} の範囲にない"
+    for a, b in combinations(networks, 2):
+        if cells[a].get("parent") == cells[b].get("parent") or not {a, b} & {
+                cells[a].get("parent"), cells[b].get("parent")}:
+            assert not networks[a].overlaps(networks[b]), f"{a} と {b} の範囲が重なる"
+
+
+@pytest.mark.parametrize("name", HUB_SPOKE)
+def test_hub_spoke_connections(name):
+    links = links_of(cells_of(name))
+    assert {("vnet-hub", "vnet-spoke-1"), ("vnet-hub", "vnet-spoke-2")} <= links
+    assert not {("vnet-spoke-1", "vnet-spoke-2"), ("vnet-spoke-2", "vnet-spoke-1")} & links
+
+    def sources(target):
+        return {s for s, t in links if t == target}
+
+    assert sources("app-gateway") == {"users", "waf-policy"}
+    assert sources("external-api") == {"firewall"}
+    assert sources("firewall") == {"app-service", "vm-batch"}
+    assert sources("pe-sql") == {"app-service", "firewall"}
+    assert sources("sql-database") == {"pe-sql"}
+    assert sources("vm-batch") == {"bastion"}
+    assert "sql-database" in reachable(links, "users")
+    assert "sql-database" in reachable(links, "vm-batch")
+    assert sources("log-analytics") == {
+        "app-gateway", "firewall", "bastion", "app-service", "sql-database", "vm-batch"}
+    assert ("log-analytics", "monitor") in links
+
+
+@pytest.mark.parametrize("name", HUB_SPOKE)
+def test_hub_spoke_only_peering_ends_at_a_frame(name):
+    """通信の線は両端がリソースで、枠につながるのは VNet ピアリングだけになっている。"""
+    cells = cells_of(name)
+    at_frame = {
+        edge_id for edge_id, edge in edges_of(cells).items() for end in ("source", "target")
+        if checker.parse_style(cells[edge.get(end)].get("style", "")).get("container") == "1"
+    }
+    assert at_frame == {"edge-hub-spoke-1", "edge-hub-spoke-2"}
+
+
+@pytest.mark.parametrize("name", HUB_SPOKE)
+def test_hub_spoke_egress_passes_the_integration_subnet(name):
+    """App Service の送信の線が、どちらも VNet 統合のサブネットの中を横切る。"""
+    cells = cells_of(name)
+    left, top, right, bottom = boxes_of(cells)["subnet-integration"]
+    for edge_id in ("edge-app-pe-sql", "edge-app-firewall"):
+        edge = cells[edge_id]
+        origin_x, origin_y, *_ = checker.absolute_box(cells[edge.get("parent")], cells)
+        points = [(origin_x + float(p.get("x")), origin_y + float(p.get("y"))) for p in edge.iter("mxPoint")]
+        assert any(
+            y1 == y2 and top < y1 < bottom and min(x1, x2) < right and max(x1, x2) > left
+            for (x1, y1), (x2, y2) in zip(points, points[1:])
+        ), edge_id
+
+
+@pytest.mark.parametrize("name", HUB_SPOKE)
+def test_hub_spoke_bastion_route_is_consistent_with_default_route(name):
+    """既定ルートと、それより優先されるハブ宛てのルートが、VM の横と注記の両方にある。"""
+    cells = cells_of(name)
+    hub = str(networks_of(cells, ("vnet-hub",))["vnet-hub"])
+    route = cells["route-batch"].get("value")
+    assert "0.0.0.0/0 → " in route
+    assert f"{hub} → ピアリング(優先)" in route
+    assert hub in cells["note-route"].get("value")
+
+
+@pytest.mark.parametrize("name", HUB_SPOKE)
+def test_hub_spoke_notes_fit_their_boxes(name):
+    """注記が折り返せる設定で、全角の幅で見積もっても枠の 1 行に収まる。"""
+    cells = cells_of(name)
+    boxes = boxes_of(cells)
+    for note in ("note-path", "note-route", "note"):
+        style = checker.parse_style(cells[note].get("style"))
+        size = float(style["fontSize"])
+        left, top, right, bottom = boxes[note]
+        width = sum(size if ord(c) > 0xFF else size * 0.6 for c in cells[note].get("value"))
+        assert style.get("whiteSpace") == "wrap", note
+        assert width <= right - left, f"{note} が 1 行に収まらない"
+        assert bottom - top >= size * 1.5, f"{note} の高さが足りない"
+
+
+@pytest.mark.parametrize("name", HUB_SPOKE)
+def test_hub_spoke_paths_are_explained(name):
+    """すべての線にラベルがあり、受信と送信、Firewall を通らない管理通信を図の中で見分けられる。"""
+    cells = cells_of(name)
+    edges = edges_of(cells)
+    assert [i for i, e in edges.items() if not e.get("value")] == []
+
+    assert edges["edge-app-log"].get("value") == "アプリの診断ログ"
+    assert edges["edge-sql-log"].get("value") == "DB の診断ログ"
+    points = [{(p.get("x"), p.get("y")) for p in edges[i].iter("mxPoint")} for i in ("edge-app-log", "edge-sql-log")]
+    assert all(points) and not points[0] & points[1], "診断ログの 2 本の線が重なる"
+
+    links = links_of(cells)
+    assert {s for s, t in links if t == "app-service"} == {"pe-web"}
+    assert {t for s, t in links if s == "app-service"} == {"pe-sql", "firewall", "log-analytics"}
+    assert "受信" in edges["edge-pe-web-app"].get("value")
+    for edge_id in ("edge-app-pe-sql", "edge-app-firewall"):
+        assert "VNet 統合" in edges[edge_id].get("value"), edge_id
+    assert "Firewall 非経由" in edges["edge-bastion-vm"].get("value")
+    assert "VNet 外" in cells["paas-spoke-1"].get("value")
+
+    for word in ("主経路", "VNet 統合は送信専用"):
+        assert word in cells["note-path"].get("value")
+    assert "ピアリングで直接届く" in cells["note-route"].get("value")
+    boxes = boxes_of(cells)
+    rows = ["subscription", "note-path", "note-route", "note", "legend"]
+    for upper, lower in zip(rows, rows[1:]):
+        assert boxes[upper][3] <= boxes[lower][1], f"{upper} と {lower} が重なる"
+
+
+@pytest.mark.parametrize("name", ONPREM_AZURE)
+@pytest.mark.parametrize("down", [{"er-circuit"}, {"gw-er", "router-er"}, {"gw-vpn", "router-vpn"}])
+def test_onprem_reaches_azure_when_one_line_fails(name, down):
+    """片方の回線が止まっても、拠点から ID・DNS・業務・バックアップの行き先へ届く。"""
+    cells = cells_of(name)
+    # ゲートウェイから先の線は GatewaySubnet の枠から出ている
+    links = links_of(cells) | {("gw-er", "subnet-gateway"), ("gw-vpn", "subnet-gateway")}
+    assert {"dc-azure", "dns-zone"} <= reachable(links, "dc-onprem", down)
+    assert "vm-app" in reachable(links, "client-pc", down)
+    assert "backup-vault" in reachable(links, "file-server", down)
+    both = reachable(links, "dc-onprem", {"gw-er", "gw-vpn"})
+    assert "dc-azure" not in both
+
+
+@pytest.mark.parametrize("name", ONPREM_AZURE)
+def test_onprem_line_styles_match_legend(name):
+    cells = cells_of(name)
+    for kind, edge_ids in {
+        "main": ("edge-switch-router-er", "edge-router-er-circuit", "edge-circuit-gw-er"),
+        "backup": ("edge-switch-router-vpn", "edge-router-vpn-gw-vpn"),
+    }.items():
+        for edge_id in edge_ids:
+            assert checker.line_type(cells[edge_id]) == checker.line_type(cells[f"legend-line-{kind}"])
+    assert ("entra-connect", "entra-id") in links_of(cells)
+
+
 # ---- check-drawio.py が誤りを見つけること ----
 
 
@@ -468,6 +713,31 @@ def test_checker_reports_3tier_problem(tmp_path, old, new, message):
     assert any(message in p for p in problems), problems
 
 
+@pytest.mark.parametrize(
+    "name, old, new, message",
+    [
+        ("azure-hub-spoke.drawio", 'value="ハブ VNet', 'value="共通 VNet', "ハブ VNetが足りない"),
+        ("azure-hub-spoke.drawio", 'value="スポーク ', 'value="業務 ', "スポーク VNetが足りない"),
+        ("azure-hub-spoke.drawio", "networking/Firewalls.svg", "networking/NAT.svg", "Azure Firewallが足りない"),
+        ("azure-hub-spoke.drawio", "networking/Bastions.svg", "networking/NAT.svg", "Azure Bastionが足りない"),
+        ("azure-hub-spoke.drawio", 'source="vnet-hub" target="vnet-spoke-', 'source="bastion" target="vnet-spoke-',
+         "ハブ VNetからスポーク VNetへの線がない"),
+        ("azure-hub-spoke.drawio", 'source="app-gateway"', 'source="users"',
+         "Application GatewayからPrivate Endpointへの線がない"),
+        ("hybrid-onprem-azure.drawio", "identity/Azure_Active_Directory.svg", "identity/Users.svg",
+         "ID 連携が足りない"),
+        ("hybrid-onprem-azure.drawio", "networking/DNS_", "networking/X_", "DNSが足りない"),
+        ("hybrid-onprem-azure.drawio", "storage/Recovery_Services_Vaults.svg", "storage/Storage_Accounts.svg",
+         "バックアップが足りない"),
+        ("hybrid-onprem-azure.drawio", 'source="router-', 'source="gw-',
+         "拠点のルーターからVPN か ExpressRoute の接続先への線がない"),
+    ],
+)
+def test_checker_reports_azure_topology_problem(tmp_path, name, old, new, message):
+    problems = checker.check_file(broken(tmp_path, name, old, new), PROFILES[name])
+    assert any(message in p for p in problems), problems
+
+
 def test_checker_reports_element_not_parented_to_its_frame(tmp_path):
     # ページ上は app-private-a の枠の中だが、parent は "1" のまま
     extra = (
@@ -514,6 +784,32 @@ def test_patterns_are_documented(name):
 
 def test_3tier_sample_is_documented():
     assert Path(SAMPLE_3TIER).name in (PLUGIN / "README.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("name", [*HUB_SPOKE, *ONPREM_AZURE])
+def test_azure_topology_guide_is_reachable(name):
+    """SKILL.md と README.md から、ガイド、テンプレート、見本へたどれる。"""
+    for doc in ("SKILL.md", "README.md", "references/azure-topology-guide.md"):
+        text = (PLUGIN / doc).read_text(encoding="utf-8")
+        assert Path(name).name in text, f"{doc} に {name} がない"
+        assert doc.startswith("references/") or "references/azure-topology-guide.md" in text
+
+
+def test_azure_topology_guide_sections_and_ids():
+    text = (PLUGIN / "references" / "azure-topology-guide.md").read_text(encoding="utf-8")
+    for heading in ("## 構成の選び方", "## 要件別の差し替え", "## 通信経路の読み方", "## セキュリティと可用性の確認"):
+        assert heading in text
+    ids = set(cells_of("azure-hub-spoke.drawio")) | set(cells_of("hybrid-onprem-azure.drawio"))
+    section = text.split("## 必ず差し替える箇所")[1].split("CIDR を決めるときの注意")[0]
+    listed = [i for row in section.splitlines() if row.startswith("| ") for i in re.findall(r"`([a-z0-9-]+)`", row)]
+    assert listed
+    assert [i for i in listed if i not in ids] == []
+
+
+def test_readme_links_exist():
+    text = (PLUGIN / "README.md").read_text(encoding="utf-8")
+    for rel in re.findall(r"\]\((?!https?:)([^)#]+)\)", text):
+        assert (PLUGIN / rel).exists(), f"README.md のリンク先 {rel} がない"
 
 
 def test_skill_file_references_exist():

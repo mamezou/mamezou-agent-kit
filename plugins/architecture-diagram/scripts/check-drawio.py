@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """draw.io の図を、書き出しの前に検査する。標準ライブラリだけで動き、ネットワークへは接続しない。
 
-使い方: check-drawio.py [--profile aws|aws-3tier|azure|hybrid] <図.drawio> [<図.drawio> ...]
+使い方: check-drawio.py [--profile <構成>] <図.drawio> [<図.drawio> ...]
+<構成> は aws、aws-3tier、azure、azure-hub-spoke、hybrid、hybrid-onprem-azure のどれか
 
 検査すること:
 - XML として読め、圧縮保存されていない
@@ -14,7 +15,11 @@
 - --profile を付けると、構成に必要な要素(ネットワーク、サブネット、可用性ゾーン、LB、WAF、DB、
   キュー、接続手段。hybrid はオンプレミスの枠も)がそろっている。
   aws-3tier では、VPC、パブリックとプライベートのサブネット、可用性ゾーン、ALB、アプリ層(ECS か EC2)、
-  RDS、セキュリティグループと、ALB → アプリ層 → RDS の線を確かめる
+  RDS、セキュリティグループと、ALB → アプリ層 → RDS の線を確かめる。
+  azure-hub-spoke では、ハブとスポークの VNet、Azure Firewall、Azure Bastion、Application Gateway、WAF、
+  Private Endpoint、DB、監視と、ハブ → スポーク、Application Gateway → Private Endpoint → DB の線を確かめる。
+  hybrid-onprem-azure では、オンプレミスの枠、拠点のルーター、VNet、ゲートウェイ、ID 連携、DNS、
+  バックアップと、拠点のルーターから回線かゲートウェイへの線を確かめる
 
 検査できないこと: 文字や線の重なり、アイコンの描画、配置の正しさ。PNG を書き出して目で確認する。
 
@@ -71,6 +76,39 @@ AZURE = {
         "style", r"azure2/networking/(Virtual_Network_Gateways|ExpressRoute_Circuits)\.svg", 1),
 }
 ONPREM = {"オンプレミスの枠": ("value", r"^(オンプレミス|拠点|データセンター|事務所)", 1)}
+# VNet の枠は名称で見分ける。テンプレートの「ハブ VNet …」と、実名の「vnet-hub…」のどちらでもよい
+AZURE_HUB_SPOKE = {
+    "ハブ VNet": ("value", r"(?i)^(ハブ VNet|vnet-hub)", 1),
+    "スポーク VNet": ("value", r"(?i)^(スポーク ?\S* ?VNet|vnet-spoke)", 1),
+    "サブネット": AZURE["サブネット"],
+    "Azure Firewall": ("style", r"azure2/networking/Firewalls\.svg", 1),
+    "Azure Bastion": ("style", r"azure2/networking/Bastions\.svg", 1),
+    "Application Gateway": ("style", r"azure2/networking/Application_Gateways\.svg", 1),
+    "WAF": AZURE["WAF"],
+    "Private Endpoint": ("style", r"azure2/networking/Private_Endpoint\.svg", 1),
+    "データベース": AZURE["データベース"],
+    "監視": (
+        "style",
+        r"azure2/(management_governance/(Monitor|Application_Insights)|analytics/Log_Analytics_Workspaces)\.svg",
+        1),
+}
+AZURE_HUB_SPOKE_LINKS = (
+    ("ハブ VNet", "スポーク VNet"),
+    ("Application Gateway", "Private Endpoint"),
+    ("Private Endpoint", "データベース"),
+)
+HYBRID_ONPREM_AZURE = {
+    **ONPREM,
+    "拠点のルーター": ("style", r"mxgraph\.cisco19\.rect;prIcon=(router|firewall);", 1),
+    "VNet": AZURE["VNet"],
+    "サブネット": AZURE["サブネット"],
+    "ゲートウェイ": ("style", r"azure2/networking/Virtual_Network_Gateways\.svg", 1),
+    "VPN か ExpressRoute の接続先": AZURE["接続手段"],
+    "ID 連携": ("style", r"azure2/identity/(Azure_Active_Directory|Entra_Domain_Services)\.svg", 1),
+    "DNS": ("style", r"azure2/networking/DNS_(Private_Resolver|Zones)\.svg", 1),
+    "バックアップ": ("style", r"azure2/(storage/Recovery_Services_Vaults|other/Backup_Vault)\.svg", 1),
+}
+HYBRID_ONPREM_AZURE_LINKS = (("拠点のルーター", "VPN か ExpressRoute の接続先"),)
 
 
 def parse_style(style):
@@ -185,6 +223,12 @@ def check_profile(cells, profile):
         return missing_elements(cells, AWS_3TIER) + missing_links(cells, AWS_3TIER, AWS_3TIER_LINKS)
     if profile == "azure":
         return missing_elements(cells, AZURE)
+    if profile == "azure-hub-spoke":
+        return (missing_elements(cells, AZURE_HUB_SPOKE)
+                + missing_links(cells, AZURE_HUB_SPOKE, AZURE_HUB_SPOKE_LINKS))
+    if profile == "hybrid-onprem-azure":
+        return (missing_elements(cells, HYBRID_ONPREM_AZURE)
+                + missing_links(cells, HYBRID_ONPREM_AZURE, HYBRID_ONPREM_AZURE_LINKS))
     # hybrid のクラウド側は AWS と Azure のどちらでもよい。不足の少ないほうとして報告する
     cloud = min(missing_elements(cells, AWS), missing_elements(cells, AZURE), key=len)
     return missing_elements(cells, ONPREM) + cloud
@@ -261,7 +305,10 @@ def check_file(path, profile=None):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="draw.io の図を書き出しの前に検査する")
-    parser.add_argument("--profile", choices=("aws", "aws-3tier", "azure", "hybrid"), help="必要な要素も検査する")
+    parser.add_argument(
+        "--profile",
+        choices=("aws", "aws-3tier", "azure", "azure-hub-spoke", "hybrid", "hybrid-onprem-azure"),
+        help="必要な要素も検査する")
     parser.add_argument("files", nargs="+", metavar="図.drawio")
     args = parser.parse_args(argv)
     failed = False

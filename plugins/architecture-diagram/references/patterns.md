@@ -13,11 +13,14 @@
 | AWS で 1 つの AZ が止まっても処理が続くか | `aws-multi-az.drawio` | VPC、3 種類のサブネット × 2 AZ、ALB、AWS WAF、ECS、Amazon SQS と VPC エンドポイント、Amazon RDS、Site-to-Site VPN |
 | Azure で 1 つのゾーンが止まっても処理が続くか | `azure-zone-redundant.drawio` | VNet、4 つのサブネット、2 ゾーン、Application Gateway、WAF ポリシー、VM、Service Bus、SQL Database、サイト間 VPN |
 | オンプレミスとの回線が止まったとき、どの経路に移るか | `hybrid-expressroute-vpn.drawio` | 上の Azure の要素、データセンター、ExpressRoute(常用)、サイト間 VPN(予備) |
+| Azure ハブ&スポークで、公開入口・外向き・管理の通信がどこを通るか | `azure-hub-spoke.drawio` | ハブ VNet、2 つのスポーク VNet、ピアリング、Application Gateway、WAF ポリシー、Azure Firewall、Azure Bastion、App Service、SQL Database、Private Endpoint、VM、Log Analytics、Azure Monitor |
+| オンプレミスと Azure の間で、ID 連携・DNS・バックアップがどの経路を通るか | `hybrid-onprem-azure.drawio` | 拠点の 2 つのセグメント、ExpressRoute(常用)、サイト間 VPN(予備)、Microsoft Entra ID、AD DS、DNS Private Resolver、プライベート DNS ゾーン、Recovery Services コンテナー |
 | style 文字列だけがほしい、またはオンプレミスだけの図 | `assets/template-*.drawio` | 枠、アイコン、線の例 |
 
 - 1 枚で答える判断事項は 1 つにする。AZ 障害と回線障害の両方を判断するなら、図を 2 枚に分ける
 - AWS の Web、アプリ、DB だけの構成は `aws-3tier.drawio` から始める。キューや拠点との接続があれば `aws-multi-az.drawio` から始める
 - AWS とオンプレミスのハイブリッドは `aws-multi-az.drawio` から始める。Direct Connect を常用にするなら、下の「差し替え」に従う
+- `azure-hub-spoke.drawio` と `hybrid-onprem-azure.drawio` は、選定基準、差し替え、経路の読み方を `azure-topology-guide.md` にまとめてある
 - 該当するテンプレートがなければ、近いものを無理に使わず、`assets/template-*.drawio` から組み立てる
 
 ## 配置
@@ -29,7 +32,7 @@
 | 可用性ゾーン | VPC の中に枠を描き、その中にサブネットを置く。サブネットは 1 つの AZ に属する | サブネットの中に枠を描く。サブネットはゾーンをまたぐ |
 | ロードバランサー | VPC の中、AZ の枠の外に 1 つ。配置先のサブネットはラベルに書く。セキュリティグループの枠を描く図では、配置先のパブリックサブネットごとに描く | Application Gateway は専用サブネットの中。使うゾーンはラベルに書く |
 | WAF | VPC の外、リージョンの中(CloudFront 用はリージョンの外)。関連付け先へ破線 | WAF ポリシーを VNet の外に置き、関連付け先へ破線 |
-| DB | RDS と Aurora は DB 用サブネットの中。DynamoDB は VPC の外 | SQL Database は VNet の外。サブネットの Private Endpoint と結ぶ |
+| DB | RDS と Aurora は DB 用サブネットの中。DynamoDB は VPC の外 | SQL Database は VNet の外。サブネットの Private Endpoint と結ぶ。`azure-hub-spoke.drawio` では、属するスポークのリソース グループの枠の中に置く |
 | キュー | SQS は VPC の外、リージョンの中。閉域なら、アプリ用サブネットごとに置いた VPC エンドポイントと結ぶ | Service Bus は VNet の外。Private Endpoint と結ぶ(Premium が必要) |
 | VPN | 仮想プライベートゲートウェイは、中心を VPC の枠の線に合わせる(インターネットゲートウェイも同じ) | VPN Gateway は `GatewaySubnet` の中 |
 | 専用線 | Direct Connect はリージョンの枠の外、拠点との間 | ExpressRoute 回線はサブスクリプションの枠と拠点の間、ゲートウェイは `GatewaySubnet` の中 |
@@ -65,6 +68,8 @@ WAF の破線は設定の関連付けで、通信の経路ではない。利用�
 | 障害時に使う予備の経路 | `#147EBA` 破線 `8 4` 太さ 2 | `#0078D4` 破線 `8 4` 太さ 2 |
 | そのほかの通信 | `#414D5C` 実線 太さ 1.5 | `#404040` 実線 太さ 1.5 |
 | 設定の関連付け | `#687078` 破線 `7 5` 太さ 2 | `#666666` 破線 `7 5` 太さ 1.5 |
+| Azure Firewall を通る通信(`azure-hub-spoke.drawio`) | なし | `#5C2D91` 実線 太さ 2 |
+| VNet ピアリング(`azure-hub-spoke.drawio`) | なし | `#666666` 実線 太さ 3、矢印なし |
 
 ## 命名
 
@@ -125,6 +130,6 @@ WAF の破線は設定の関連付けで、通信の経路ではない。利用�
 python3 "${CLAUDE_SKILL_DIR}/scripts/check-drawio.py" --profile aws <図.drawio>
 ```
 
-- `--profile` には `aws`、`aws-3tier`、`azure`、`hybrid` のどれかを指定する。`aws-3tier.drawio` から作った図は `aws-3tier` にする(`aws` はキューと拠点接続も求める)。テンプレートの要素を意図して消した図では、`--profile` を付けない
+- `--profile` には `aws`、`aws-3tier`、`azure`、`azure-hub-spoke`、`hybrid`、`hybrid-onprem-azure` のどれかを指定する。`azure-hub-spoke.drawio` と `hybrid-onprem-azure.drawio` から作った図は、同じ名前のものにする。`aws-3tier.drawio` から作った図は `aws-3tier` にする(`aws` はキューと拠点接続も求める)。テンプレートの要素を意図して消した図では、`--profile` を付けない
 - 要素が足りないと出ても、実構成になければ足さない
 - 重なりと文字切れは検査できない。続けて `export-png.sh` で書き出し、目で確認する
