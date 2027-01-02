@@ -2,7 +2,7 @@
 # docs-tools の同梱スクリプト検査スイート。
 # - precheck.sh / session-recall.sh / code-origin.sh (シェルスクリプト群) の全ケース回帰検査
 # - outline-check.py のサンプル・YAML frontmatter・結論節対応の検査
-# - 各 Python チェッカー (adr-check.py + 9 文書チェッカー) のサンプル合格・不良例不合格・読込不可スモーク検査
+# - 各 Python チェッカー (adr-check.py + 10 文書チェッカー) のサンプル合格・不良例不合格・読込不可スモーク検査
 #   ※ Python チェッカーの細粒度バリエーション・境界値検査は tests/test_*_check.py (pytest) で網羅する。
 #
 # 末尾に PASS / FAIL 件数を出し、FAIL が 1 件でもあれば exit 1。
@@ -390,6 +390,7 @@ smoke_checker() {
 }
 
 smoke_checker "PM"  "skills/write-postmortem/scripts/postmortem-check.py"         "postmortem-bad.md"       "skills/write-postmortem/samples/postmortem-sample.md"
+smoke_checker "IR"  "skills/incident-report-writer/scripts/incident-report-check.py" "incident-report-bad.md" "skills/incident-report-writer/samples/internal-postmortem-sample.md" "skills/incident-report-writer/samples/customer-report-sample.md"
 smoke_checker "RB"  "skills/runbook-writer/scripts/runbook-check.py"              "runbook-bad.md"          "skills/runbook-writer/samples/runbook-sample.md"
 smoke_checker "TM"  "skills/threat-model-writer/scripts/threat-model-check.py"    "threat-model-bad.md"     "skills/threat-model-writer/samples/web-api-sample.md" "skills/threat-model-writer/samples/llm-agent-sample.md"
 smoke_checker "NF"  "skills/nfr-writer/scripts/nfr-check.py"                      "nfr-bad.md"              "skills/nfr-writer/samples/nfr-sample.md"

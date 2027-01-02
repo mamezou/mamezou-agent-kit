@@ -8,7 +8,7 @@ mamezou が公開している AI エージェント向けの Skill・エージ�
 | [architecture-diagram](plugins/architecture-diagram/) | Skill | 構成図を draw.io で描くときの手順・原則・チェックリスト・テンプレート(AWS / Azure / ハイブリッド / オンプレミス。AWS 3 層、Azure ハブ&スポーク、オンプレミスと Azure の連携構成の編集用テンプレートを含む)と、図の検査スクリプト |
 | [pptx-design](plugins/pptx-design/) | Skill | PowerPoint(.pptx)の視覚設計・ネイティブ図表・変形(Morph)と微小距離アニメーション制御・見せる資料から配る資料への変換・Copilot in PowerPoint 用カスタムスキル出力 |
 | [ui-design](plugins/ui-design/) | Skill | 画面モード(Operate / Persuade / Read)と用途別骨格プリセット・`DESIGN.md` トークン定義で間隔・文字・配色の土台を固め、徹底的な引き算で迷わず使える画面 UI を設計・実装・レビューする Skill。過剰装飾・曖昧なボタン文言・根拠のない数字・レイアウトシフトに加え、`DESIGN.md` のスペーシング混在や WCAG コントラスト不足を検出する静的検査スクリプト (`ui_check.py`) 付き |
-| [docs-tools](plugins/docs-tools/) | エージェント + Skill | 文書作業の分担。差分レビュー・リポジトリ調査の読み取り専用エージェント、長い資料の構成の骨子と点検、設計判断の記録(ADR)の作成と検査 (`adr-writer`)、個人を責めない (blameless) 形式の障害報告書 (ポストモーテム) の作成と構成検査 (`write-postmortem`)、障害対応・オンコール・エスカレーション用の運用 Runbook の作成と構成検査 (`runbook-writer`)、構成図や設計書からの脅威モデリング報告書の作成と検査 (`threat-model-writer`)、非機能要件定義書の作成と記入漏れ・曖昧表現の検査 (`nfr-writer`)、監視・SLO設計書の作成と構成検査 (`observability-design`)、システム移行・リリース切り替えのカットオーバー計画書の作成と構成検査 (`cutover-plan`)、性能・負荷試験計画書の作成と必須項目・数値基準の検査 (`performance-test-plan`)、REST API 設計書の作成と対応漏れ・矛盾の検査 (`api-design-writer`)、システムテスト全体計画書の作成と入退場基準・必須項目の検査 (`system-test-plan`)、計画の図解ページ作成、送付文面の実例利用と型と送付前チェック、作業ログ、前のセッションの会話の記録の検索、Codex CLI / Antigravity CLI (Gemini) へのクロスレビュー依頼 |
+| [docs-tools](plugins/docs-tools/) | エージェント + Skill | 文書作業の分担。差分レビュー・リポジトリ調査の読み取り専用エージェント、長い資料の構成の骨子と点検、設計判断の記録(ADR)の作成と検査 (`adr-writer`)、個人を責めない (blameless) 形式の障害報告書 (ポストモーテム) の作成と構成検査 (`write-postmortem`)、障害対応メモからの社内向けポストモーテムと顧客向け障害報告書の作り分けと検査 (`incident-report-writer`)、障害対応・オンコール・エスカレーション用の運用 Runbook の作成と構成検査 (`runbook-writer`)、構成図や設計書からの脅威モデリング報告書の作成と検査 (`threat-model-writer`)、非機能要件定義書の作成と記入漏れ・曖昧表現の検査 (`nfr-writer`)、監視・SLO設計書の作成と構成検査 (`observability-design`)、システム移行・リリース切り替えのカットオーバー計画書の作成と構成検査 (`cutover-plan`)、性能・負荷試験計画書の作成と必須項目・数値基準の検査 (`performance-test-plan`)、REST API 設計書の作成と対応漏れ・矛盾の検査 (`api-design-writer`)、システムテスト全体計画書の作成と入退場基準・必須項目の検査 (`system-test-plan`)、計画の図解ページ作成、送付文面の実例利用と型と送付前チェック、作業ログ、前のセッションの会話の記録の検索、Codex CLI / Antigravity CLI (Gemini) へのクロスレビュー依頼 |
 | [sdd](plugins/sdd/) | Skill | 実務フルスタックの仕様駆動開発(SDD)。案件規模に応じた3段階ティア(Lite / Standard / Enterprise)の初期化と進行ガイド (`sdd-init`)、機能要件・受け入れ条件定義書の作成と検査 (`req-writer`)、軽量1枚版と詳細ハブ版を備えた技術設計書の作成と検査 (`design-writer`)、データモデル・ER図・状態遷移設計書の作成と検査 (`data-design-writer`)、スコープ宣言と依存DAG検査を備えた実装タスク分解 (`task-planner`)、文書間トレーサビリティ・数値逆転・テストAC証跡・契約境界Git差分の横断検査 (`sdd-check`) |
 | [agent-audit](plugins/agent-audit/) | Skill | 全 AI コーディングエージェント横断の棚卸し・監査。設定と履歴保持期間(最低6ヶ月)・過去ログ監査 (`agent-env-audit`、Linux / macOS / Windows 対応の読み取り専用収集スクリプトとレポート検査スクリプト付き)、コードベースの Slop 全件監査と別エージェント反証 (`slop-audit`)、遅い・不安定・無意味なテストの棚卸し (`test-purge-audit`)、放置 PR・Open Issue の承認ゲート付き棚卸し (`backlog-triage`)、クラウド課金と待ち時間の無駄棚卸し (`cost-latency-audit`) |
 | [t3-team](plugins/t3-team/) | Skill | T3 Code 上の複数スレッド・スレッドグループ・定期タスクを、窓口スレッド(`👑 Maestro`)と案件別担当スレッドの2階層を基本に編成・点検する T3 Code 専用 Skill。共通安全境界・役割シート・引き継ぎメモ・定期タスク手順のテンプレートと、秘密情報混入や参照切れを検出するオフライン検査スクリプト (`t3-team-check.py`) 付き |
@@ -67,6 +67,7 @@ cp -r mamezou-agent-kit/plugins/ui-design .github/skills/ui-design
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/doc-structure .github/skills/doc-structure
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/adr-writer .github/skills/adr-writer
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/write-postmortem .github/skills/write-postmortem
+cp -r mamezou-agent-kit/plugins/docs-tools/skills/incident-report-writer .github/skills/incident-report-writer
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/runbook-writer .github/skills/runbook-writer
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/threat-model-writer .github/skills/threat-model-writer
 cp -r mamezou-agent-kit/plugins/docs-tools/skills/nfr-writer .github/skills/nfr-writer
@@ -321,6 +322,32 @@ python3 .agents/skills/write-postmortem/scripts/postmortem-check.py postmortem-2
 ```
 
 検出できることとできないことは、`plugins/docs-tools/skills/write-postmortem/SKILL.md` の「検査スクリプト」の節にあります。
+
+### 社内向け・顧客向け障害報告書の作り分け(docs-tools の incident-report-writer)
+
+`incident-report-writer` は、1つの障害対応メモから、社内向けポストモーテムと顧客向け障害報告書を作り分ける Skill です。
+社内の振り返りだけを残すときは `write-postmortem` を、顧客向けの報告書が要るときや、原因が調査中の段階で報告するときは、この Skill を使います。
+テンプレート2種、架空の勤怠管理サービスの障害を題材にした入力メモ、そのメモから作った完成サンプル2種を同梱しています。
+書き終えたら、同梱の検査スクリプトで、必須項目の欠落、時系列の逆転、復旧時間と時系列の不一致、確定していない原因の断定、2つの文書の食い違いを、行番号付きで確かめます。
+
+| エージェント | 配置先 | 呼び方 |
+|---|---|---|
+| Claude Code | docs-tools プラグインを導入する(手動なら `.claude/skills/incident-report-writer/`) | `/docs-tools:incident-report-writer`(手動配置では `/incident-report-writer`) |
+| OpenAI Codex | `.agents/skills/incident-report-writer/` または `~/.agents/skills/incident-report-writer/` | 「incident-report-writer の Skill で、このメモから社内向けと顧客向けの障害報告書を作って」のように依頼する |
+| Google Antigravity | `.agents/skills/incident-report-writer/` または `~/.gemini/config/skills/incident-report-writer/` | 同上 |
+| GitHub Copilot | `.github/skills/incident-report-writer/` または `~/.copilot/skills/incident-report-writer/` | 同上 |
+
+検査スクリプトは python3(標準ライブラリだけ)で動き、ネットワークへは接続しません。違反がなければ終了コード 0、違反があれば 1 を返します。
+
+```sh
+# 例: Codex / Antigravity 向けにプロジェクトへ置き、書いた2つの文書を一緒に検査する
+mkdir -p .agents/skills
+cp -r mamezou-agent-kit/plugins/docs-tools/skills/incident-report-writer .agents/skills/incident-report-writer
+python3 .agents/skills/incident-report-writer/scripts/incident-report-check.py \
+  postmortem-INC-2026-014.md customer-report-INC-2026-014.md
+```
+
+検出できることとできないことは、`plugins/docs-tools/skills/incident-report-writer/references/checker-and-details.md` にあります。
 
 ## テスト
 
